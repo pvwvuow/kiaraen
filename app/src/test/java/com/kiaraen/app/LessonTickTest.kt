@@ -55,11 +55,18 @@ class LessonTickTest {
     @Test fun `first lesson pass promotes whole unit and forgives, re-pass does not forgive blocker`() = runBlocking {
         val dao = db.progressDao()
         val unit = (1L..20L).toList()
+        // real unit rows + passed attempt: isTickBlocker joins words/
+        // categories/quiz_attempts, without them no word is a blocker
+        db.contentDao().insertCategories(listOf(CategoryEntity(id = 1, levelId = "book1", key = "b1u01", title = "یونیت ۱", icon = "book", sort = 0)))
+        db.contentDao().insertWords(unit.map {
+            WordEntity(id = it, word = "w$it", pos = null, meaningFa = "م$it", levelId = "book1", categoryId = 1, difficulty = 1)
+        })
         unit.forEach { repo.recordReview(uid, it, ReviewResult.CORRECT, ReviewMode.FLASHCARD, now = nextTime()) }
         repo.recordReview(uid, 1, ReviewResult.WRONG, ReviewMode.QUIZ, now = nextTime())
         assertEquals(listOf(1L), dao.mistakeWordIds(uid, 10))
 
         repo.completeLessonQuiz(uid, unit, unit.take(7), score = 7, total = 10, wasPassed = false, now = nextTime())
+        repo.recordQuizAttempt(uid, "lesson:b1u01", score = 7, total = 10, durationMs = 1, now = nextTime())
         assertEquals(20, dao.learnedCountOnce(uid))
         assertEquals(emptyList<Long>(), dao.mistakeWordIds(uid, 10))
 
