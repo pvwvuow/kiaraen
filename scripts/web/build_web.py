@@ -20,7 +20,7 @@ TYPES = {
     "application/x-font-ttf": "ttf",
 }
 URI = re.compile(r"data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)")
-SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-live.js")
+SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js")
 
 
 def supabase_cfg() -> dict:
@@ -84,7 +84,9 @@ def main() -> int:
             '<link rel="stylesheet" href="kiara-dark.css">\n'
             '<script src="kiara-fit.js"></script>\n')
     html = html.replace("</head>", head + "</head>", 1)
-    tail = '<script src="kiara-auth.js"></script>\n<script src="kiara-live.js"></script>\n'
+    tail = ('<script src="kiara-auth.js"></script>\n'
+            '<script src="kiara-curriculum.js"></script>\n'
+            '<script src="kiara-live.js"></script>\n')
     end = html.rfind("</body>")
     html = html[:end] + tail + html[end:] if end >= 0 else html + tail
     (dest / "index.html").write_text(html, encoding="utf-8")

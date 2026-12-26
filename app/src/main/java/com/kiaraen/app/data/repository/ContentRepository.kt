@@ -34,7 +34,10 @@ class ContentRepository(
     /* ── bootstrapping ─────────────────────────────────────────────────────── */
 
     suspend fun bootstrapIfEmpty() = withContext(Dispatchers.IO) {
-        if ((dao.contentVersion() ?: 0) == 0 || dao.wordCount() == 0) {
+        // Pack v2 = unified bot-book curriculum (docs/11). Existing installs
+        // on the v1 CEFR pack must upgrade too, with progress remapped by
+        // lemma inside installPackText — not only fresh installs.
+        if ((dao.contentVersion() ?: 0) < BUNDLED_VERSION || dao.wordCount() == 0) {
             installPackText(readBundledPack(), source = "bundled")
         }
     }
@@ -54,9 +57,19 @@ class ContentRepository(
 
     private suspend fun installPackText(text: String, source: String) {
         val parsed = PackTextParser.parse(text)
+        // Old wordId -> new wordId for the same normalized lemma. Book words
+        // come first in pack v2, so a lemma that is in the book maps onto
+        // its book entry (its lesson), never onto a supplementary copy.
+        val newIdByLemma = HashMap<String, Long>()
+        parsed.words.forEachIndexed { wi, w ->
+            newIdByLemma.putIfAbsent(w.word.trim().lowercase(), wi + 1L)
+        }
+        val remap = dao.allWordsOnce().mapNotNull { old ->
+            newIdByLemma[old.word.trim().lowercase()]?.let { old.id to it }
+        }.toMap()
         // Content mirror uses EXPLICIT ids derived from pack indexes → installs
         // are deterministic and idempotent (links stay valid across refreshes).
-        dao.installPack(
+        dao.installPackRemapping(
             levels = parsed.levels.map { LevelEntity(it.id, it.title, it.sort) },
             categories = parsed.categories.mapIndexed { i, it ->
                 CategoryEntity(id = i + 1L, levelId = it.levelId, key = it.key, title = it.title, icon = it.icon, sort = it.sort)
@@ -80,6 +93,7 @@ class ContentRepository(
                 id = 1, version = parsed.version, wordCount = parsed.words.size,
                 syncedAt = System.currentTimeMillis(),
             ),
+            remap = remap,
         )
     }
 
@@ -99,6 +113,9 @@ class ContentRepository(
 
     companion object {
         const val BUNDLED_ASSET = "content/bootstrap-pack-v1.json"
+
+        /** Must match the bundled pack's own "v" (scripts/build_curriculum.py). */
+        const val BUNDLED_VERSION = 2
     }
 }
 

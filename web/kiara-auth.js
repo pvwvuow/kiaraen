@@ -214,9 +214,24 @@
           var srv = row && row.client_updated_at ? Date.parse(row.client_updated_at) : 0;
           var hasData = !!(row && row.data && typeof row.data === 'object' && Object.keys(row.data).length);
           if (hasData && srv > loc + 3000 && !sessionStorage.getItem(AKEY)) {
-            // server is newer: adopt it wholesale, then reload to re-init
+            // server is newer: adopt it wholesale, then reload to re-init.
+            // Unified curriculum: local lesson ticks/learned words are
+            // union-merged back after the reload (kiara-live), so an older
+            // server blob can never erase book progress made on this phone.
             try {
               sessionStorage.setItem(AKEY, '1');
+              var locRaw = localStorage.getItem(STKEY), locBlob = null;
+              try { locBlob = locRaw ? JSON.parse(locRaw) : null; } catch (e2) {}
+              if (locBlob && locBlob.w) {
+                sessionStorage.setItem('kiara.mergeAfterPull', JSON.stringify({
+                  v: 1, curriculum: 1, words: locBlob.w || {}, units: locBlob.u || {},
+                  mistakes: locBlob.m || {}, marked: locBlob.bm || {},
+                  manual: Object.keys(locBlob.aw || {}).map(function (en) {
+                    return {word: en, pos: (locBlob.awp || {})[en] || '', fa: locBlob.aw[en]};
+                  }),
+                  hard: locBlob.h || {}, days: locBlob.d || {}
+                }));
+              }
               localStorage.setItem(STKEY, JSON.stringify(row.data));
               bumpTs(srv);
               location.reload();

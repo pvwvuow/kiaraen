@@ -157,7 +157,12 @@ private fun LevelDetail(
         Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(14.dp))
             DetailHeader(
-                title = "سطح $levelId",
+                // pack v2 levels are the bot book's volumes (+ extras)
+                title = when {
+                    levelId.startsWith("book") -> "جلد ${levelId.removePrefix("book")}"
+                    levelId == "extra" -> "واژه‌های اضافه"
+                    else -> "سطح $levelId"
+                },
                 subtitle = "${faNum(wordCount)} واژه · $levelTag",
                 onBack = onBack,
             )

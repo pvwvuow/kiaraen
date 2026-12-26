@@ -70,6 +70,107 @@ interface ContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMeta(meta: ContentMetaEntity)
 
+    /* ── unified curriculum (pack v2): progress remap by lemma ──
+       Word ids are pack indexes, so a new pack renumbers every word.
+       Installing without remapping would silently attach progress to the
+       wrong words. remap maps old wordId -> new wordId for the same
+       normalized lemma (built by ContentRepository); rows whose word is
+       gone from the new pack are dropped rather than misattached, and
+       duplicate lemmas (old noun+verb entries -> one book lemma) merge
+       keeping the strongest progress. */
+    @Query("SELECT * FROM words ORDER BY id")
+    suspend fun allWordsOnce(): List<WordEntity>
+
+    @Query("SELECT * FROM word_progress")
+    suspend fun allProgressRows(): List<WordProgressEntity>
+
+    @Query("SELECT * FROM word_mistakes")
+    suspend fun allMistakeRows(): List<WordMistakeEntity>
+
+    @Query("SELECT * FROM word_bookmarks")
+    suspend fun allBookmarkRows(): List<WordBookmarkEntity>
+
+    @Query("SELECT * FROM review_log")
+    suspend fun allReviewLogRows(): List<ReviewLogEntity>
+
+    @Query("DELETE FROM word_progress")
+    suspend fun clearProgressRows()
+
+    @Query("DELETE FROM word_mistakes")
+    suspend fun clearMistakeRows()
+
+    @Query("DELETE FROM word_bookmarks")
+    suspend fun clearBookmarkRows()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProgressRows(items: List<WordProgressEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMistakeRows(items: List<WordMistakeEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmarkRows(items: List<WordBookmarkEntity>)
+
+    @Query("UPDATE review_log SET wordId = :wordId WHERE id = :id")
+    suspend fun remapReviewLog(id: Long, wordId: Long)
+
+    @Query("DELETE FROM review_log WHERE id = :id")
+    suspend fun deleteReviewLog(id: Long)
+
+    @Transaction
+    suspend fun installPackRemapping(
+        levels: List<LevelEntity>,
+        categories: List<CategoryEntity>,
+        words: List<WordEntity>,
+        collections: List<CollectionEntity>,
+        links: List<CollectionWordEntity>,
+        meta: ContentMetaEntity,
+        remap: Map<Long, Long>,
+    ) {
+        if (remap.isEmpty()) {
+            installPack(levels, categories, words, collections, links, meta)
+            return
+        }
+        val rank = mapOf("new" to 0, "learning" to 1, "review" to 2, "mastered" to 3)
+        val progress = allProgressRows()
+            .mapNotNull { row -> remap[row.wordId]?.let { row.copy(wordId = it) } }
+            .groupBy { it.userId to it.wordId }
+            .values.map { rows ->
+                val best = rows.maxWithOrNull(
+                    compareBy({ rank[it.status] ?: 0 }, { it.familiarity }, { it.intervalDays }),
+                )!!
+                best.copy(
+                    correctCount = rows.sumOf { it.correctCount },
+                    wrongCount = rows.sumOf { it.wrongCount },
+                    learnedAt = rows.mapNotNull { it.learnedAt }.minOrNull(),
+                    pendingSync = rows.any { it.pendingSync },
+                )
+            }
+        val mistakes = allMistakeRows()
+            .mapNotNull { row -> remap[row.wordId]?.let { row.copy(wordId = it) } }
+            .groupBy { it.userId to it.wordId }
+            .values.map { rows ->
+                rows.first().copy(
+                    wrongCount = rows.sumOf { it.wrongCount },
+                    firstWrongAt = rows.minOf { it.firstWrongAt },
+                    lastWrongAt = rows.maxOf { it.lastWrongAt },
+                )
+            }
+        val bookmarks = allBookmarkRows()
+            .mapNotNull { row -> remap[row.wordId]?.let { row.copy(wordId = it) } }
+            .groupBy { it.userId to it.wordId }
+            .values.map { rows -> rows.minByOrNull { it.createdAt }!! }
+        val logs = allReviewLogRows()
+        installPack(levels, categories, words, collections, links, meta)
+        clearProgressRows(); insertProgressRows(progress)
+        clearMistakeRows(); insertMistakeRows(mistakes)
+        clearBookmarkRows(); insertBookmarkRows(bookmarks)
+        logs.forEach { log ->
+            val mapped = remap[log.wordId]
+            if (mapped == null) deleteReviewLog(log.id) else remapReviewLog(log.id, mapped)
+        }
+    }
+
     @Query("SELECT version FROM content_meta WHERE id = 1")
     suspend fun contentVersion(): Int?
 

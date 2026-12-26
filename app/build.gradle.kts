@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.8.0"
+        versionCode = 14
+        versionName = "0.10.0"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -184,11 +184,11 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             append("<script src=\"kiara-fit.js\"></script>\n")
         }
         html = html.replaceFirst("</head>", head + "</head>")
-        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-live.js\"></script>\n"
+        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n"
         val end = html.lastIndexOf("</body>")
         html = if (end >= 0) html.substring(0, end) + tail + html.substring(end) else html + tail
         dest.resolve("index.html").writeText(html, Charsets.UTF_8)
-        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-live.js")) {
+        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js")) {
             val f = src.resolve(n)
             if (f.isFile) f.copyTo(dest.resolve(n), overwrite = true)
         }
