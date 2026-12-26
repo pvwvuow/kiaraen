@@ -60,9 +60,12 @@ import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
+import com.kiaraen.app.core.AppUpdater
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * تنظیمات — from-scratch «اتاق کنترل» (2026-12-26): learning panel with
@@ -348,6 +351,11 @@ fun SettingsScreen(
                 }
             }
 
+            StageSection("آپدیت برنامه")
+            StageSheet {
+                UpdateRow()
+            }
+
             StageSection("دربارهٔ kiara")
             StageSheet {
                 NavRow(R.drawable.clay_star, "امتیاز به kiara", "اگر لذت بردی به ما ستاره بده") {
@@ -613,5 +621,135 @@ private fun NavRow(icon: Int, title: String, value: String, onClick: () -> Unit)
             Text(value, fontSize = 11.5.sp, color = Muted)
         }
         ClayIcon(R.drawable.clay_arrow_back, 24.dp)
+    }
+}
+
+/**
+ * بررسی آپدیت — GitHub Releases, downloaded + installed in-app
+ * (AppUpdater). Same flow/copy as the WebView settings card.
+ */
+@Composable
+private fun UpdateRow() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember {
+        mutableStateOf("آپدیت‌ها از GitHub Releases میان و همین‌جا دانلود و نصب می‌شن.")
+    }
+    var pending by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Int?>(null) }
+
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(R.drawable.clay_sparkles)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text("بررسی آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Black, color = Ink)
+            Text(
+                "نسخهٔ فعلی: ${faNum(BuildConfig.VERSION_NAME)}",
+                fontSize = 11.5.sp,
+                color = Muted,
+            )
+        }
+    }
+    Text(status, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = GoldDark)
+    pending?.let { rel ->
+        val notes = rel.notes.replace(Regex("""versionCode\s*[:=]\s*\d+"""), "").trim()
+        if (notes.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(notes, fontSize = 12.sp, color = Muted)
+        }
+    }
+    progress?.let { pct ->
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier.fillMaxWidth().height(9.dp)
+                .clip(RoundedCornerShape(99.dp)).background(Line),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(if (pct < 0) 0.12f else pct / 100f)
+                    .height(9.dp).clip(RoundedCornerShape(99.dp)).background(Gold),
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (pending == null) {
+        BigAction(
+            text = if (busy) "در حال بررسی…" else "بررسی آپدیت",
+            icon = R.drawable.clay_sparkles,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (busy) return@BigAction
+                busy = true
+                status = "در حال بررسی آپدیت از گیت‌هاب…"
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { AppUpdater.check() }
+                    busy = false
+                    when (result) {
+                        is AppUpdater.CheckResult.Found -> {
+                            val rel = result.release
+                            if (rel.isNewer) {
+                                pending = rel
+                                val size = if (rel.apkSize > 0) {
+                                    " · ${faNum("%.1f".format(rel.apkSize / 1048576.0))} مگابایت"
+                                } else ""
+                                status = "نسخهٔ جدید ${faNum(rel.versionName)} آماده‌ست$size" +
+                                    " (نسخهٔ فعلی تو: ${faNum(BuildConfig.VERSION_NAME)})"
+                            } else {
+                                status = "آخرین نسخه را داری ✅ نسخهٔ " +
+                                    faNum(BuildConfig.VERSION_NAME)
+                            }
+                        }
+                        AppUpdater.CheckResult.NoRelease ->
+                            status = "هنوز نسخه‌ای برای دانلود منتشر نشده؛ نسخهٔ فعلی تو " +
+                                faNum(BuildConfig.VERSION_NAME) + " است."
+                        is AppUpdater.CheckResult.Failed -> status = result.messageFa
+                    }
+                }
+            },
+        )
+    } else {
+        val rel = pending!!
+        BigAction(
+            text = if (busy) "در حال دانلود…" else "دانلود و نصب نسخهٔ ${faNum(rel.versionName)}",
+            icon = R.drawable.clay_sparkles,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (busy) return@BigAction
+                busy = true
+                progress = 0
+                status = "در حال دانلود آپدیت…"
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) {
+                        AppUpdater.download(context.applicationContext, rel) { pct ->
+                            scope.launch {
+                                progress = pct
+                                status = if (pct < 0) "در حال دانلود آپدیت…"
+                                else "در حال دانلود آپدیت… ${faNum(pct)}٪"
+                            }
+                        }
+                    }
+                    busy = false
+                    if (file == null) {
+                        progress = null
+                        status = "دانلود آپدیت نشد؛ اینترنت را چک کن و دوباره تلاش کن"
+                    } else {
+                        progress = 100
+                        when (val r = AppUpdater.install(context.applicationContext, file)) {
+                            AppUpdater.InstallResult.InstallerOpened ->
+                                status = "دانلود تمام شد؛ نصب را در پنجرهٔ اندروید تأیید کن ✅"
+                            AppUpdater.InstallResult.NeedsInstallPermission ->
+                                status = "دانلود تمام شد؛ اجازهٔ نصب از کیارا را روشن کن و " +
+                                    "دوباره «دانلود و نصب» را بزن"
+                            is AppUpdater.InstallResult.Failed -> status = r.messageFa
+                        }
+                    }
+                }
+            },
+        )
     }
 }
