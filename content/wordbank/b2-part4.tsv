@@ -2,13 +2,13 @@
 investment|n|سرمایه‌گذاری
 investor|n|سرمایه‌گذار
 broker|n|کارگزار
-stock exchange|n|بورس اوراق
+stock exchange|n|بورس اوراق بهادار
 blue-chip|adj|سهام مطمئن
 bull market|n|بازار صعودی
 bear market|n|بازار نزولی
 index fund|n|صندوق شاخصی
 mutual fund|n|صندوق مشترک
-exchange-traded|adj|قابل مبادله بورسی
+exchange-traded fund|n|صندوق قابل معامله در بورس
 dividend yield|n|بازده سود
 capital gain|n|سود سرمایه‌ای
 capital loss|n|ضرر سرمایه‌ای
@@ -19,7 +19,7 @@ VAT|n|مالیات بر ارزش افزوده
 income tax|n|مالیات بر درآمد
 estate tax|n|مالیات ارث
 inheritance|n|میراث مالی
-will document|n|وصیت‌نامه
+will|n|وصیت‌نامه
 trust fund|n|صندوق امانی
 pension|n|بازنشستگی
 annuity|n|حق‌بیمه سالانه
@@ -40,7 +40,7 @@ hedge fund|n|صندوق پوشش ریسک
 private equity|n|سهام خصوصی
 venture capital|n|سرمایه‌گذاری مخاطره‌آمیز
 crowdfunding|n|جمع‌سپاری مالی
-initial offering|n|عرضه اولیه
+initial public offering|n|عرضهٔ اولیهٔ سهام
 #intl|روابط بین‌الملل|g-chart|
 international relations|n|روابط بین‌الملل
 foreign affairs|n|امور خارجه
@@ -48,7 +48,6 @@ diplomatic immunity|n|مصونیت دیپلماتیک
 consulate|n|کنسولگری
 consul|n|کنسول
 attaché|n|وابسته دیپلماتیک
-delegation intl|n|هیئت دیپلماتیک
 state visit|n|سفر رسمی دولتی
 statecraft|n|کشورداری
 geopolitics|n|ژئوپلیتیک
@@ -84,7 +83,6 @@ output|n|بازده تولید
 raw material|n|ماده اولیه
 supply chain|n|زنجیره تأمین
 distribution|n|توزیع
-logistics energy|n|حمل‌ونقل صنعتی
 refinery|n|پالایشگاه
 drilling|n|حفاری
 extraction|n|استخراج
@@ -109,7 +107,7 @@ backup generator|n|ژنراتور پشتیبان
 #art2|سینما و ادبیات پیشرفته|g-star|1
 cinematography|n|فیلم‌برداری
 montage|n|مونتاژ
-mise-en-scene|n|صحنه‌پردازی
+mise-en-scène|n|صحنه‌پردازی
 voice-over|n|صدای راوی
 flashforward|n|پرش به آینده
 cinematic|adj|سینمایی
@@ -149,7 +147,7 @@ digital literacy|n|سواد دیجیتال
 civic engagement|n|مشارکت شهروندی
 civic duty|n|وظیفه شهروندی
 community service|n|خدمات عمومی
-neighborhood watch|n|پاسگاه محله‌ای
+neighborhood watch|n|دیده‌بانی محله
 public safety|n|ایمنی عمومی
 crime rate|n|نرخ جرم
 recidivism|n|تکرار جرم
@@ -163,13 +161,11 @@ petition drive|n|کمپین دادخواست
 voter turnout|n|مشارکت رأی‌دهندگان
 polling station|n|شعبه رأی‌گیری
 #mind2|هوش و یادگیری|g-gift|14
-cognition mind|n|فرآیند شناختی
 intellect|n|عقل
 rationality|n|عقلانیت
 comprehension|n|درک
 retention|n|نگهداشت حافظه
 recall|n|بازخوانی حافظه
-recognition mind|n|بازشناسی
 long-term memory|n|حافظه بلندمدت
 short-term memory|n|حافظه کوتاه‌مدت
 working memory|n|حافظه فعال
@@ -179,7 +175,6 @@ information processing|n|پردازش اطلاعات
 mental imagery|n|تصویرسازی ذهنی
 visualization|n|تجسم
 brainstorm|v|ایده‌پردازی کردن
-problem solve|v|مسئله‌گشایی کردن
 analytical|adj|تحلیلی
 critical|adj|نقادانه
 logical|adj|منطقی

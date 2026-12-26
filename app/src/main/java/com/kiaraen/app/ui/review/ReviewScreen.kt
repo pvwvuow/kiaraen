@@ -1,11 +1,9 @@
 package com.kiaraen.app.ui.review
 
 import android.util.Log
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,13 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,7 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,34 +43,47 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.kiaraen.app.R
 import com.kiaraen.app.core.TtsPlayer
+import com.kiaraen.app.core.answerFeedback
+import com.kiaraen.app.data.local.CoinKind
 import com.kiaraen.app.data.sync.SyncWorker
 import com.kiaraen.app.domain.ReviewMode
 import com.kiaraen.app.domain.ReviewResult
 import com.kiaraen.app.ui.common.LOCAL_USER_ID
+import com.kiaraen.app.ui.common.awardGoalCoinsIfReached
 import com.kiaraen.app.ui.common.LocalAppContainer
-import com.kiaraen.app.ui.kiara.CapsuleBar
-import com.kiaraen.app.ui.kiara.ClayButton
-import com.kiaraen.app.ui.kiara.DetailHeader
-import com.kiaraen.app.ui.kiara.OutlineButton
+import com.kiaraen.app.ui.kiara.ActionDock
+import com.kiaraen.app.ui.kiara.BigAction
+import com.kiaraen.app.ui.kiara.ClayIcon
+import com.kiaraen.app.ui.kiara.EmptyStage
+import com.kiaraen.app.ui.kiara.KickerPill
+import com.kiaraen.app.ui.kiara.LoadingStage
+import com.kiaraen.app.ui.kiara.RailProgress
+import com.kiaraen.app.ui.kiara.SunnyHeader
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.kiaraCard
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
-import com.kiaraen.app.ui.theme.Lalezar
 import com.kiaraen.app.ui.theme.Muted
-import com.kiaraen.app.ui.theme.Paper
+import com.kiaraen.app.ui.theme.OnGold
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.widthIn
 
 /**
- * مرور روزانه — the approved review screen: the current card sits on a stack
- * of turned cards, «X از ۱۲» + tube progress, and the two real actions:
- * «مرور شد» (correct → SRS grade) و «فردا» (again → due tomorrow).
+ * مرور روزانه — from-scratch «میز مرور» (2026-12-26): the due card lies
+ * tilted on a vivid yellow table with the rest of the deck peeking out
+ * behind it, segment rail counts the session, and the two real actions
+ * («مرور شد» correct → SRS grade, «فردا» again → due tomorrow) sit in a
+ * floating dock.
  */
 private const val TAG = "ReviewScreen"
 private const val SESSION_SIZE = 12
-private const val COINS_PER_CARD = 5
+/* Web economy (kiara-live.js onReview): +1 coin for a correct review,
+   wrong answers pay no coin. */
+private const val COINS_PER_CORRECT = 1
 
 @Composable
 fun ReviewScreen(onExit: () -> Unit) {
@@ -84,6 +99,12 @@ fun ReviewScreen(onExit: () -> Unit) {
     var cards by remember { mutableStateOf<List<com.kiaraen.app.data.local.WordEntity>>(emptyList()) }
     var index by remember { mutableIntStateOf(0) }
     var doneCount by remember { mutableIntStateOf(0) }
+    var sessionCoins by remember { mutableIntStateOf(0) }
+    var revealed by remember { mutableStateOf(false) }
+    var lastAnswerAt by remember { mutableLongStateOf(0L) }
+    val soundsOn by remember { container.appPrefs.soundsOn }.collectAsState(initial = true)
+    val meaningAuto by remember { container.appPrefs.showMeaningFirst }.collectAsState(initial = true)
+    val view = LocalView.current
 
     LaunchedEffect(Unit) {
         val uid = runCatching { container.authRepository.currentUserId() }.getOrNull() ?: LOCAL_USER_ID
@@ -91,7 +112,10 @@ fun ReviewScreen(onExit: () -> Unit) {
         cards = runCatching {
             val due = progressDao.dueQueue(uid, System.currentTimeMillis(), SESSION_SIZE)
             val ids = due.map { it.wordId }
-            if (ids.isEmpty()) emptyList() else contentDao.wordsByIds(ids)
+            // wordsByIds is an IN query (unordered): restore due order,
+            // most-overdue first, like LearnScreen's goal pool
+            if (ids.isEmpty()) emptyList()
+            else contentDao.wordsByIds(ids).sortedBy { ids.indexOf(it.id) }
         }.getOrElse {
             Log.e(TAG, "review queue failed", it)
             emptyList()
@@ -99,18 +123,49 @@ fun ReviewScreen(onExit: () -> Unit) {
         loading = false
     }
 
-    fun answer(knew: Boolean) {
+    // «نمایش خودکار معنی» (web ST.set.auto): reveal after 2.6s or on tap
+    LaunchedEffect(index, meaningAuto, loading) {
+        revealed = false
+        if (!meaningAuto || loading || cards.isEmpty() || index >= cards.size) return@LaunchedEffect
+        kotlinx.coroutines.delay(2600)
+        revealed = true
+    }
+
+    fun answer(knew: Boolean, expectedIndex: Int) {
+        /* Same guard as LearnScreen: a queued second tap carries the index
+           it was composed for. The old 350ms debounce alone let a fast
+           double-tap grade (and skip) the next, unseen card. */
+        if (expectedIndex != index) return
         val card = cards.getOrNull(index) ?: return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastAnswerAt < 350) return
+        lastAnswerAt = nowMs
+        answerFeedback(view, knew, soundsOn)
         doneCount++
         val uid = ownerId
-        scope.launch {
+        container.writeScope.launch {
             runCatching {
-                progressRepo.recordReview(
+                val firstEventToday = progressRepo.recordReview(
                     userId = uid, wordId = card.id,
                     result = if (knew) ReviewResult.CORRECT else ReviewResult.WRONG,
                     mode = ReviewMode.MANUAL,
                     quizRef = "review",
                 )
+                // coin only on the word's first event today: a spacing-
+                // blocked card stays due, so re-entering review farmed
+                // +1 per tap up to the 40/day cap on one card
+                if (knew && firstEventToday) {
+                    // actual paid coins (40/day cap inside), persisted;
+                    // writeScope is IO — serialise the state += on Main
+                    // (concurrent grades raced and lost session coins)
+                    val paid = container.appPrefs.awardCoins(
+                        CoinKind.REVIEW, COINS_PER_CORRECT,
+                    )
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        sessionCoins += paid
+                    }
+                }
+                awardGoalCoinsIfReached(container, progressDao, uid)
             }.onFailure { Log.e(TAG, "recordReview failed", it) }
         }
         if (index + 1 >= cards.size) {
@@ -120,94 +175,69 @@ fun ReviewScreen(onExit: () -> Unit) {
     }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(Paper)
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 20.dp),
-        ) {
-
-            Spacer(Modifier.height(14.dp))
-            DetailHeader(
+        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+            SunnyHeader(
                 title = "مرور روزانه",
                 subtitle = "واژه‌هایی که منتظر تو بودن",
+                kicker = "میز مرور",
+                icon = R.drawable.clay_cards,
                 onBack = onExit,
             )
 
             when {
-                loading -> Box(Modifier.fillMaxWidth().height(420.dp), contentAlignment = Alignment.Center) {
-                    Text("داریم کارت‌های امروز رو میاریم…", color = Muted, fontSize = 14.sp)
-                }
+                loading -> LoadingStage(R.drawable.clay_cards, "داریم کارت‌های امروز رو میاریم…")
                 cards.isEmpty() -> {
-                    Spacer(Modifier.height(60.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Cream, RoundedCornerShape(28.dp))
-                            .padding(28.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            Image(painterResource(R.drawable.ki_aacal), null, Modifier.size(96.dp))
-                            Spacer(Modifier.height(14.dp))
-                            Text("چیزی برای مرور نمونده!", fontFamily = Lalezar, fontSize = 26.sp, color = Ink)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "همه واژه‌های امروز مرور شدند؛ بعداً دوباره سر بزن 🌟",
-                                fontSize = 13.sp,
-                                color = Muted,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(20.dp))
-                            ClayButton(text = "بازگشت", onClick = onExit, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
+                    Spacer(Modifier.height(18.dp))
+                    EmptyStage(
+                        icon = R.drawable.clay_calendar,
+                        title = "چیزی برای مرور نمونده!",
+                        subtitle = "همه واژه‌های امروز مرور شدند؛ بعداً دوباره سر بزن",
+                        actionText = "بازگشت",
+                        actionIcon = R.drawable.clay_arrow_back,
+                        onAction = onExit,
+                    )
                 }
                 index >= cards.size -> {
-                    Spacer(Modifier.height(40.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Cream, RoundedCornerShape(28.dp))
-                            .padding(28.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            Image(painterResource(R.drawable.ki_g_star), null, Modifier.size(96.dp))
-                            Spacer(Modifier.height(14.dp))
-                            Text("مرور تموم شد!", fontFamily = Lalezar, fontSize = 30.sp, color = Ink)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "${faNum(doneCount)} واژه مرور شد · سکه ${faNum(doneCount * COINS_PER_CARD)}",
-                                fontSize = 14.sp,
-                                color = Muted,
-                            )
-                            Spacer(Modifier.height(24.dp))
-                            ClayButton(text = "بازگشت", onClick = onExit, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
+                    Spacer(Modifier.height(18.dp))
+                    EmptyStage(
+                        icon = R.drawable.clay_trophy,
+                        title = "مرور تموم شد!",
+                        subtitle = "${faNum(doneCount)} واژه مرور شد · سکهٔ جلسه ${faNum(sessionCoins)}",
+                        actionText = "بازگشت",
+                        actionIcon = R.drawable.clay_arrow_back,
+                        onAction = onExit,
+                    )
                 }
                 else -> {
                     val card = cards[index]
-                    Spacer(Modifier.height(6.dp))
-                    CapsuleBar(fraction = doneCount.toFloat() / cards.size, height = 10.dp)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            "${faNum(doneCount)} از ${faNum(cards.size)} مرور شد",
-                            fontSize = 12.sp,
-                            color = Muted,
-                        )
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KickerPill("${faNum(doneCount)} از ${faNum(cards.size)} مرور شد")
+                        Spacer(Modifier.weight(1f))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ClayIcon(R.drawable.clay_coin, 26.dp)
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                faNum(sessionCoins),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Ink,
+                            )
+                        }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    RailProgress(done = doneCount, total = cards.size)
 
-                    Spacer(Modifier.height(18.dp))
-                    CardStack(
+                    Spacer(Modifier.height(20.dp))
+                    ReviewTable(
                         word = card.word,
                         pos = card.pos,
                         meaning = card.meaningFa.orEmpty(),
+                        revealed = revealed,
+                        onReveal = { revealed = true },
                         remaining = (cards.size - index - 1).coerceAtMost(2),
                         onSpeak = {
                             scope.launch {
@@ -217,105 +247,129 @@ fun ReviewScreen(onExit: () -> Unit) {
                         },
                     )
 
-                    Spacer(Modifier.height(30.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlineButton(
+                    Spacer(Modifier.height(24.dp))
+                    ActionDock {
+                        BigAction(
                             text = "فردا",
-                            onClick = { answer(false) },
-                            modifier = Modifier.weight(1f).height(54.dp),
-                            leading = {
-                                Image(painterResource(R.drawable.ki_a_clock), null, Modifier.size(22.dp))
-                            },
-                        )
-                        ClayButton(
-                            text = "مرور شد",
-                            onClick = { answer(true) },
+                            onClick = { answer(false, index) },
+                            icon = R.drawable.clay_calendar,
+                            filled = false,
                             modifier = Modifier.weight(1f),
-                            leading = {
-                                Image(painterResource(R.drawable.ki_m_check), null, Modifier.size(22.dp))
-                            },
+                        )
+                        BigAction(
+                            text = "مرور شد",
+                            onClick = { answer(true, index) },
+                            icon = R.drawable.clay_check,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(30.dp))
                 }
             }
-    
         }
     }
 }
 
-/** کارت روی پشته کارت‌های چرخیده — approved visual. */
+
+/**
+ * The review table: a vivid yellow surface, the deck peeking behind,
+ * today's card tilted on top with word, meaning and the speaker.
+ */
 @Composable
-private fun CardStack(
+private fun ReviewTable(
     word: String,
     pos: String?,
     meaning: String,
+    revealed: Boolean,
+    onReveal: () -> Unit,
     remaining: Int,
     onSpeak: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.TopCenter) {
-        // back cards
-        for (i in remaining downTo 1) {
-            Box(
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Gold,
+                RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp, bottomStart = 90.dp, bottomEnd = 90.dp),
+            )
+            .padding(horizontal = 22.dp, vertical = 26.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(Modifier.fillMaxWidth().height(288.dp), contentAlignment = Alignment.TopCenter) {
+            for (i in remaining downTo 1) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = (10 + i * 8).dp)
+                        .height(256.dp)
+                        .offset(y = (i * 13).dp)
+                        .graphicsLayer {
+                            rotationZ = if (i % 2 == 0) -2.4f * i else 2.4f * i
+                            alpha = 0.82f
+                        }
+                        .zIndex(-i.toFloat())
+                        .kiaraCard(28.dp, GoldLight),
+                )
+            }
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
-                    .offset(y = (i * 14).dp)
-                    .graphicsLayer {
-                        rotationZ = if (i % 2 == 0) -2.2f * i else 2.2f * i
-                        alpha = 0.75f
-                    }
-                    .zIndex(-i.toFloat())
-                    .background(Cream, RoundedCornerShape(26.dp)),
-            )
-        }
-        // current card
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .height(310.dp)
-                .zIndex(1f)
-                .background(Cream, RoundedCornerShape(28.dp))
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                pos?.let {
-                    Text(it, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                word,
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Black,
-                color = Ink,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                meaning,
-                fontSize = 14.sp,
-                color = Muted,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-            Spacer(Modifier.height(16.dp))
-            Box(
-                Modifier
-                    .size(54.dp)
-                    .background(Gold, RoundedCornerShape(17.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSpeak() },
-                contentAlignment = Alignment.Center,
+                    .height(264.dp)
+                    .graphicsLayer { rotationZ = -1.2f }
+                    .zIndex(1f)
+                    .kiaraCard(28.dp, Cream)
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Image(painterResource(R.drawable.ki_g_speaker), null, Modifier.size(30.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    KickerPill("کارت امروز")
+                    Spacer(Modifier.weight(1f))
+                    if (!pos.isNullOrBlank()) {
+                        Text(pos, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    word,
+                    fontSize = 34.sp,
+                    lineHeight = 42.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Ink,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .background(GoldLight, CircleShape)
+                        .clickable(role = Role.Button) { onReveal() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        if (revealed) meaning.ifBlank { "معنی ثبت نشده" } else "معنی رو نشون بده",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = OnGold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .background(Gold, CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                        ) { onSpeak() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClayIcon(R.drawable.clay_speaker, 36.dp, desc = "تلفظ")
+                }
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
         }
     }
 }

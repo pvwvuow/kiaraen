@@ -203,7 +203,7 @@ private fun MainTabs(rootNav: NavHostController) {
             NavHost(
                 navController = tabsNav,
                 startDestination = "home",
-                modifier = Modifier.padding(bottom = if (showBar) 92.dp else 0.dp),
+                modifier = Modifier.padding(bottom = if (showBar) 82.dp else 0.dp),
             ) {
                 composable("home") {
                     HomeScreen(
@@ -218,6 +218,8 @@ private fun MainTabs(rootNav: NavHostController) {
                             tabsNav.navigate(Routes.MISTAKES) { launchSingleTop = true }
                         },
                         onOpenProgress = { selectTab("progress") },
+                        onOpenGoal = { tabsNav.navigate(Routes.GOAL) { launchSingleTop = true } },
+                        onOpenRemind = { tabsNav.navigate(Routes.REMIND) { launchSingleTop = true } },
                     )
                 }
                 composable("words") {

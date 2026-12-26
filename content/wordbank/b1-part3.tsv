@@ -2,19 +2,18 @@
 cuisine|n|سبک آشپزی
 appetizer|n|پیش‌غذا
 main course|n|غذای اصلی
-side dish|n|دستپرخوردنی کنار غذا
+side dish|n|غذای کنار؛ مخلفات
 portion|n|پرس
 serving|n|سرو غذا
 menu|n|منو
 waiter|n|گارسون
 waitress|n|گارسون زن
 chef|n|سرآشپز
-head chef|n|شف اصلی
-sous chef|n|معاون شف
+head chef|n|سرآشپز
+sous chef|n|دستیار سرآشپز
 tip|n|انعام
-bill restaurant|n|صورت‌حساب رستوران
 takeout|n|بیرون‌بر
-delivery food|n|ارسال غذا
+food delivery|n|ارسال غذا
 buffet|n|بوفه
 barbecue|n|باربیکیو
 steak|n|استیک
@@ -28,7 +27,7 @@ tuna|n|ماهی تن
 bacon|n|بیکن
 sausage|n|سوسیس
 ham|n|ژامبون
-turkey bird|n|بوقلمون
+turkey|n|بوقلمون
 lamb|n|گوشت بره
 venison|n|گوشت آهو
 tofu|n|توفو
@@ -44,7 +43,6 @@ bagel|n|بیگل
 muffin|n|کاپ‌کیک
 donut|n|دونات
 waffle|n|وافل
-syrup sweet|n|شیره
 smoothie|n|اسموتی
 milkshake|n|میلک‌شیک
 soda|n|نوشابه
@@ -88,13 +86,11 @@ judge|n|قاضی
 trial|n|محاکمه
 courtroom|n|دادگاه
 verdict|n|حکم
-sentence|n|محکومیت
 jury|n|هیئت منصفه
 witness|n|شاهد
 testimony|n|شهادت
 defendant|n|متهم
 plaintiff|n|شاکی
-evidence law|n|مدارک قانونی
 guilty|adj|مقصر
 innocent|adj|بی‌گناه
 crime|n|جرم
@@ -122,11 +118,11 @@ release|v|آزاد کردن
 #phrv|افعال عبارتی|g-play|5
 give up|v|تسلیم شدن
 give back|v|پس دادن
-give in|v|تنزل کردن
+give in|v|تسلیم شدن
 take after|v|شبیه بودن به
 take back|v|پس گرفتن
 take off clothes|v|لباس درآوردن
-take up|v|شروع کردن سرگرمی
+take up|v|شروع کردن (سرگرمی/کار)
 put off|v|به تعویق انداختن
 put up with|v|تحمل کردن
 look after|v|مراقبت کردن
@@ -150,19 +146,19 @@ turn up|v|ظاهر شدن
 turn down|v|رد کردن پیشنهاد
 break down|v|از کار افتادن
 break up|v|به هم خوردن رابطه
-break into|v|خورده وارد شدن
+break into|v|به‌زور وارد شدن
 call off|v|لغو کردن
-call back|v|پاسخ تلفنی دادن
+call back|v|دوباره تماس گرفتن
 carry on|v|ادامه دادن
 carry out|v|انجام دادن مأموریت
-check in|v|پذیرش هتل
-check out|v|تخلیه هتل
+check in|v|پذیرش شدن؛ چک‌این کردن
+check out|v|تسویه و خروج از هتل
 find out|v|مطلع شدن
 figure out|v|سر در آوردن
 fill in|v|پر کردن فرم
 fill out|v|تکمیل کردن
 point out|v|تذکر دادن
-work out|v|جواب دادن
+work out|v|ورزش کردن؛ حل شدن
 set up|v|راه‌اندازی کردن
 set off|v|به راه افتادن
 show off|v|پز دادن
@@ -187,7 +183,7 @@ by the way|expr|راستی
 as usual|expr|طبق معمول
 no wonder|expr|تعجبی ندارد
 make sense|expr|قابل درک بودن
-make up mind|expr|تصمیم گرفتن
+make up your mind|expr|تصمیم گرفتن
 take place|expr|برگزار شدن
 take part|expr|شرکت کردن
 take care|expr|مراقب خودت باش
@@ -197,21 +193,21 @@ keep an eye on|expr|مواظب بودن
 calm down|expr|آرام گرفتن
 cheer up|expr|شاد شدن
 grow up|v|بزرگ شدن
-wake up early|expr|سحرخیز بودن
+wake up early|expr|زود بیدار شدن
 fall asleep|expr|به خواب رفتن
 feel like|expr|هوس کردن
 look out|expr|مراقب باش
 watch out|expr|حواست باشد
 hang on|expr|صبر کن
-hold on|expr|صبر داشتن
-come on|expr|بیا
+hold on|expr|صبر کن؛ نگه دار
+come on|expr|زود باش؛ یالا
 go ahead|expr|بفرما
 of course not|expr|البته که نه
-so far|expr|تا اینجا
+so far|expr|تا به حال
 at least|expr|حداقل
 at last|expr|بالاخره
 in general|expr|در کل
-in common|expr|مشترک
+in common|expr|مشترک داشتن
 for instance|expr|برای مثال
 for good|expr|برای همیشه
 step by step|expr|گام‌به‌گام

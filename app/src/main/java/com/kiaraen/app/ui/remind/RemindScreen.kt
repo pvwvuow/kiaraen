@@ -2,11 +2,11 @@ package com.kiaraen.app.ui.remind
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,9 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,28 +43,39 @@ import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
 import com.kiaraen.app.core.ReminderScheduler
 import com.kiaraen.app.ui.common.LocalAppContainer
-import com.kiaraen.app.ui.kiara.DetailHeader
+import com.kiaraen.app.ui.kiara.ArchPanel
+import com.kiaraen.app.ui.kiara.BigAction
+import com.kiaraen.app.ui.kiara.ClayIcon
 import com.kiaraen.app.ui.kiara.KiaraSwitch
-import com.kiaraen.app.ui.kiara.OutlineButton
-import com.kiaraen.app.ui.kiara.SegmentedPill
+import com.kiaraen.app.ui.kiara.KickerPill
+import com.kiaraen.app.ui.kiara.StageSection
+import com.kiaraen.app.ui.kiara.StageSheet
+import com.kiaraen.app.ui.kiara.SunnyHeader
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.overlapUp
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
+import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldDark
 import com.kiaraen.app.ui.theme.GoldLight
+import com.kiaraen.app.ui.theme.IceCream
 import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Lalezar
+import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
-import com.kiaraen.app.ui.theme.Paper
+import com.kiaraen.app.ui.theme.OnGold
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.widthIn
 
 /**
- * یادآور یادگیری — the approved #remind screen wired to a REAL notification:
- * master switch, big time pill + 4 quick times, 7 toggleable weekday
- * circles, the smart-time switch, and «آزمایش یادآور» posting immediately.
- * Settings persist in AppPrefs; ReminderScheduler keeps a 30-min checker.
+ * یادآور یادگیری — from-scratch «ساعت آفتابی» (2026-12-26) wired to a
+ * REAL notification: the time stands huge on a yellow arch, quick times
+ * ride a sun arc, weekdays are orbs, smart-time switch, and
+ * «آزمایش یادآور» posting immediately. Settings persist in AppPrefs;
+ * ReminderScheduler keeps a 30-min checker.
  */
 private val TIME_CHIPS = listOf(8 to 0, 14 to 0, 20 to 0, 22 to 0)
 
@@ -70,13 +83,14 @@ private val TIME_CHIPS = listOf(8 to 0, 14 to 0, 20 to 0, 22 to 0)
 fun RemindScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf(false) }
     var hour by remember { mutableStateOf(20) }
     var minute by remember { mutableStateOf(0) }
     var days by remember { mutableStateOf(DayOfWeek.entries.map { it.name }.toSet()) }
     var smart by remember { mutableStateOf(false) }
+    var smartHour by remember { mutableStateOf(-1) }
+    var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         enabled = container.appPrefs.remindEnabled.first()
@@ -84,12 +98,39 @@ fun RemindScreen(onBack: () -> Unit) {
         minute = container.appPrefs.remindMinute.first()
         days = container.appPrefs.remindDays.first()
         smart = container.appPrefs.remindSmart.first()
+        smartHour = container.appPrefs.remindSmartHour.first()
+        loaded = true
     }
 
+    var persistJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun persist() {
+        // A toggle before the stored settings load would persist the
+        // defaults over them; the load then reverts the UI to the stored
+        // values, leaving prefs/scheduler silently mismatched.
+        if (!loaded) return
         val e = enabled; val h = hour; val m = minute; val d = days; val s = smart
-        scope.launch {
-            runCatching { container.appPrefs.setReminder(e, h, m, d, s) }
+        /* Rapid toggles launched overlapping persists; the smart-hour DAO
+           read let an older write land after a newer one and resurrect
+           stale settings. Only the latest persist may write. */
+        persistJob?.cancel()
+        // writeScope: exiting right after a toggle cancelled the
+        // composition-scope persist (smart-hour DAO read delays it)
+        persistJob = container.writeScope.launch {
+            // Smart hour comes from this user's real review/quiz activity;
+            // -1 (not enough signal) keeps the chosen time in charge.
+            val sh = if (s) {
+                runCatching {
+                    val uid = container.authRepository.currentUserId() ?: "local"
+                    val dao = container.database.progressDao()
+                    ReminderScheduler.smartHourFromTimes(
+                        dao.recentReviewTimes(uid) + dao.recentQuizTimes(uid),
+                    )
+                }.getOrDefault(-1)
+            } else {
+                -1
+            }
+            smartHour = sh
+            runCatching { container.appPrefs.setReminder(e, h, m, d, s, sh) }
             runCatching { ReminderScheduler.reschedule(context, e) }
         }
     }
@@ -99,143 +140,208 @@ fun RemindScreen(onBack: () -> Unit) {
     ) { granted ->
         if (granted || Build.VERSION.SDK_INT < 33) {
             ReminderScheduler.postTest(context)
+        } else {
+            Toast.makeText(
+                context, "بدون اجازهٔ اعلان، یادآور نمی‌رسه", Toast.LENGTH_LONG,
+            ).show()
         }
     }
+    val enablePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted && Build.VERSION.SDK_INT >= 33) {
+            Toast.makeText(
+                context, "بدون اجازهٔ اعلان، یادآور نمی‌رسه", Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    val effectiveHour = if (smart && smartHour in 0..23) smartHour else hour
+    val effectiveMinute = if (smart && smartHour in 0..23) 0 else minute
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(Paper)
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 20.dp),
-        ) {
-
-            Spacer(Modifier.height(14.dp))
-            DetailHeader(
+        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+            SunnyHeader(
                 title = "یادآور یادگیری",
-                subtitle = "هر روز ساعت ${faNum(hour)}:${"%02d".format(minute)}",
+                subtitle = when {
+                    !enabled -> "یادآور خاموش است"
+                    days.isEmpty() -> "هیچ روزی انتخاب نشده؛ یادآور نمی‌رسه"
+                    smart && smartHour in 0..23 ->
+                        "زمان هوشمند · حدود ساعت ${faNum(effectiveHour)}:۰۰"
+                    smart -> "زمان هوشمند بعد از چند فعالیت فعال می‌شود؛ فعلاً ساعت " +
+                        "${faNum(hour)}:${"%02d".format(minute).map { if (it.isDigit()) faNum(it.digitToInt()) else it.toString() }.joinToString("")}"
+                    else -> "هر روز ساعت ${faNum(hour)}:${"%02d".format(minute).map { if (it.isDigit()) faNum(it.digitToInt()) else it.toString() }.joinToString("")}"
+                },
+                kicker = "ساعت آفتابی",
+                icon = R.drawable.clay_bell,
                 onBack = onBack,
             )
 
-            Spacer(Modifier.height(6.dp))
-            // master switch card
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Cream, RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-            ) {
+            Spacer(Modifier.height(14.dp))
+            ArchPanel {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        KickerPill(if (enabled) "یادآور روشنه" else "یادآور خاموشه", onGold = true)
+                        Spacer(Modifier.weight(1f))
+                        ClayIcon(R.drawable.clay_clock, 40.dp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "%02d:%02d".format(effectiveHour, effectiveMinute)
+                            .map { if (it.isDigit()) faNum(it.digitToInt()).toString() else it.toString() }
+                            .joinToString(""),
+                        fontFamily = Lalezar,
+                        fontSize = 60.sp,
+                        lineHeight = 66.sp,
+                        color = OnGold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        "ساعت یادآور روزانهٔ تو",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = OnGold.copy(alpha = 0.72f),
+                    )
+                    Spacer(Modifier.height(38.dp))
+                }
+            }
+
+            // master switch sheet overlapping the arch
+            StageSheet(Modifier.padding(horizontal = 10.dp).overlapUp(32.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.ki_bell), null, Modifier.size(36.dp))
-                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier
+                            .size(50.dp)
+                            .background(GoldLight, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ClayIcon(R.drawable.clay_bell, 38.dp)
+                    }
+                    Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("یادآور روزانه", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Ink)
+                        Text(
+                            "یادآور روزانه",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Ink,
+                        )
                         Text(
                             "یادت می‌ندازه بالاتر بری که امروز را تمام کنی",
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = Muted,
                         )
                     }
                     KiaraSwitch(on = enabled, onChange = {
                         enabled = it
                         persist()
+                        if (it && !ReminderScheduler.canPost(context) &&
+                            Build.VERSION.SDK_INT >= 33
+                        ) {
+                            enablePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     })
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            // time card
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Cream, RoundedCornerShape(24.dp))
-                    .padding(16.dp),
+            StageSection("ساعت‌های سریع")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.ki_a_clock), null, Modifier.size(26.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("ساعت یادآور", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Ink)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        "%02d:%02d".format(hour, minute)
-                            .map { if (it.isDigit()) faNum(it.digitToInt()).toString() else it.toString() }
-                            .joinToString(""),
-                        fontFamily = Lalezar,
-                        fontSize = 40.sp,
-                        color = Ink,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TIME_CHIPS.forEachIndexed { i, (h, m) ->
-                            val selected = h == hour
-                            Box(
-                                Modifier
-                                    .background(
-                                        if (selected) Gold else Color(0xFFF1EDE4),
-                                        RoundedCornerShape(percent = 50),
-                                    )
-                                    .clickable { hour = h; persist() }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
+                TIME_CHIPS.forEachIndexed { i, (h, m) ->
+                    val selected = h == hour && m == minute
+                    val lift = listOf(18, 0, 0, 18)[i]
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.offset(y = lift.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(if (selected) 70.dp else 58.dp)
+                                .shadow(
+                                    if (selected) 9.dp else 5.dp, CircleShape,
+                                    ambientColor = CardShadow, spotColor = CardShadow,
+                                )
+                                .background(if (selected) Gold else Cream, CircleShape)
+                                .border(1.5.dp, if (selected) Gold else Line, CircleShape)
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    hour = h; minute = m; persist()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                ClayIcon(
+                                    when (h) {
+                                        8 -> R.drawable.clay_sun
+                                        14 -> R.drawable.clay_cloud_sun
+                                        20 -> R.drawable.clay_moon
+                                        else -> R.drawable.clay_star
+                                    },
+                                    if (selected) 34.dp else 28.dp,
+                                )
                                 Text(
                                     faNum(h) + ":" + faNum(m) + "۰",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Black,
-                                    color = Ink,
+                                    color = if (selected) OnGold else Ink,
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            // weekdays
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Cream, RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "${faNum(days.size)} روز فعال است",
+                            when (h) {
+                                8 -> "صبح"
+                                14 -> "ظهر"
+                                20 -> "شب"
+                                else -> "آخر شب"
+                            },
                             fontSize = 11.sp,
-                            color = Muted,
+                            fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                            color = if (selected) GoldDark else Muted,
                         )
-                        Text("روزهای هفته", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Ink)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    WeekdayCircles(days) { picked ->
-                        days = picked
-                        persist()
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            // smart time
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Cream, RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-            ) {
+            StageSection(
+                "روزهای هفته",
+                actionText = "${faNum(days.size)} روز فعال است",
+            )
+            StageSheet {
+                WeekdayOrbs(days) { picked ->
+                    days = picked
+                    persist()
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            StageSheet {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(50.dp)
+                            .background(GoldLight, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ClayIcon(R.drawable.clay_bulb, 36.dp)
+                    }
+                    Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("زمان هوشمند", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Ink)
                         Text(
-                            "در ساعاتی که بیشتر یاد می‌گیری کمتر می‌کنیم",
-                            fontSize = 11.sp,
+                            "زمان هوشمند",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Ink,
+                        )
+                        Text(
+                            "در ساعتی که بیشتر یاد می‌گیری خبرت می‌کنیم",
+                            fontSize = 11.5.sp,
                             color = Muted,
                         )
                     }
@@ -246,31 +352,29 @@ fun RemindScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
-            OutlineButton(
+            Spacer(Modifier.height(22.dp))
+            BigAction(
                 text = "آزمایش یادآور",
                 onClick = {
-                    if (ReminderScheduler.hasNotificationPermission(context)) {
+                    if (ReminderScheduler.canPost(context)) {
                         ReminderScheduler.postTest(context)
                     } else if (Build.VERSION.SDK_INT >= 33) {
                         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                leading = {
-                    Image(painterResource(R.drawable.ki_bell), null, Modifier.size(22.dp))
-                },
+                icon = R.drawable.clay_bell,
+                filled = false,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(26.dp))
-    
+            Spacer(Modifier.height(30.dp))
         }
     }
 }
 
-/** هفت دایره روز هفته — تاگل‌پذیر با شمارنده (طرح تأییدشده). */
+
+/** Weekday orbs — Saturday first on the right (RTL), gold when active. */
 @Composable
-private fun WeekdayCircles(selected: Set<String>, onChange: (Set<String>) -> Unit) {
-    // RTL visual order: شنبه first on the right
+private fun WeekdayOrbs(selected: Set<String>, onChange: (Set<String>) -> Unit) {
     val labels = listOf(
         "ش" to DayOfWeek.SATURDAY, "ی" to DayOfWeek.SUNDAY, "د" to DayOfWeek.MONDAY,
         "س" to DayOfWeek.TUESDAY, "چ" to DayOfWeek.WEDNESDAY, "پ" to DayOfWeek.THURSDAY,
@@ -281,18 +385,19 @@ private fun WeekdayCircles(selected: Set<String>, onChange: (Set<String>) -> Uni
             val on = day.name in selected
             Box(
                 Modifier
-                    .size(40.dp)
-                    .background(if (on) Gold else Color(0xFFF1EDE4), CircleShape)
-                    .clickable {
+                    .size(44.dp)
+                    .background(if (on) Gold else IceCream, CircleShape)
+                    .border(1.5.dp, if (on) Gold else Line, CircleShape)
+                    .toggleable(value = on, role = Role.Checkbox) {
                         onChange(if (on) selected - day.name else selected + day.name)
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Black,
-                    color = if (on) Ink else Muted,
+                    color = if (on) OnGold else Muted,
                     textAlign = TextAlign.Center,
                 )
             }

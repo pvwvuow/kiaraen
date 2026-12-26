@@ -1,23 +1,23 @@
 package com.kiaraen.app.ui.progress
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -25,48 +25,57 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
 import com.kiaraen.app.data.local.ReviewDayCount
 import com.kiaraen.app.ui.common.LocalAppContainer
 import com.kiaraen.app.ui.common.rememberUserId
-import com.kiaraen.app.ui.kiara.CapsuleBar
-import com.kiaraen.app.ui.kiara.KiaraDivider
-import com.kiaraen.app.ui.kiara.SoftCard
+import com.kiaraen.app.ui.kiara.ArchPanel
+import com.kiaraen.app.ui.kiara.ClayIcon
+import com.kiaraen.app.ui.kiara.KickerPill
+import com.kiaraen.app.ui.kiara.StageSection
+import com.kiaraen.app.ui.kiara.StageSheet
+import com.kiaraen.app.ui.kiara.StatBlock
+import com.kiaraen.app.ui.kiara.SunnyHeader
+import com.kiaraen.app.ui.kiara.TubeProgress
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.overlapUp
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
 import com.kiaraen.app.ui.theme.CapsuleGradient
-import com.kiaraen.app.ui.theme.Charcoal
-import com.kiaraen.app.ui.theme.Cream
+import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Gold
 import com.kiaraen.app.ui.theme.GoldDark
+import com.kiaraen.app.ui.theme.GoldLight
+import com.kiaraen.app.ui.theme.IceCream
 import com.kiaraen.app.ui.theme.Ink
-import com.kiaraen.app.ui.theme.Lalezar
 import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
-import kotlinx.coroutines.flow.first
+import com.kiaraen.app.ui.theme.OnGold
 import java.time.LocalDate
-import kotlin.math.min
-import androidx.compose.foundation.layout.widthIn
+import kotlinx.coroutines.flow.first
 
 /**
- * تب «پیشرفت» — دقیقاً مطابق طرح تأییدشده با پک pr:
- * هیرو پنل + مدال + نشان سطح و کپسول واقعی، ۴ کاشی آمار، نمودار ستونی هفته
- * با ستون طلای امروز، حلقهٔ تسلط روی pr-disc و شورتکات تیرهٔ «آزمون سریع».
+ * تب «پیشرفت» — from-scratch «پوستر پیشرفت» (2026-12-26): mastery ring
+ * on a vivid arch with the current level, asymmetric stat bento, the
+ * week as a skyline of clay bars, a rocket quick-quiz banner and an
+ * icon ledger of the long-term numbers. All values are real local data.
  */
 @Composable
 fun ProgressScreen(onOpenQuiz: (String) -> Unit = {}) {
@@ -81,9 +90,16 @@ fun ProgressScreen(onOpenQuiz: (String) -> Unit = {}) {
     val learned by learnedFlow.collectAsState(initial = 0)
 
     var week by remember { mutableStateOf<List<Int>>(List(7) { 0 }) }
-    var levelInfo by remember { mutableStateOf<Triple<String, Int, Float>?>(null) } // id, toNext, fraction
+    /* Per-level word counts, loaded once; levelInfo below is DERIVED from
+       them + the live stats/learned flows. It used to be computed inside
+       LaunchedEffect(uid) from the initial stats=null/learned=0 snapshot
+       and never recomputed, so the poster stuck on the first level. */
+    var levelCounts by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
 
+    var coins by remember { mutableIntStateOf(0) }
     LaunchedEffect(uid) {
+        runCatching { container.progressRepository.refreshStats(uid) }
+        coins = runCatching { container.appPrefs.coinBalanceOnce() }.getOrDefault(0)
         val offset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
         val counts: List<ReviewDayCount> =
             runCatching { progressDao.reviewCountsByDay(uid, offset) }.getOrDefault(emptyList())
@@ -93,29 +109,10 @@ fun ProgressScreen(onOpenQuiz: (String) -> Unit = {}) {
         val start = today.toEpochDay() - todayIdx
         week = (0..6).map { i -> byDay[start + i] ?: 0 }
 
-        // current CEFR level by cumulative learned words
-        runCatching {
-            val levels = contentDao.levels().first()
-            val countsPer = levels.map { lv -> lv to contentDao.wordCountOf(lv.id).first() }
-            val totalLearned = maxOf(stats?.totalLearned ?: 0, learned)
-            var cum = 0
-            var current = levels.firstOrNull()?.id ?: "A1"
-            var toNext = 0
-            var fraction = 1f
-            for ((lv, cnt) in countsPer) {
-                if (totalLearned < cum + cnt) {
-                    current = lv.id
-                    toNext = cum + cnt - totalLearned
-                    fraction = if (cnt > 0) (totalLearned - cum).toFloat() / cnt else 1f
-                    break
-                }
-                cum += cnt
-                current = lv.id
-                toNext = 0
-                fraction = 1f
-            }
-            levelInfo = Triple(current, toNext, fraction.coerceIn(0.05f, 1f))
-        }
+        levelCounts = runCatching {
+            contentDao.levels().first()
+                .map { lv -> lv.id to contentDao.wordCountOf(lv.id).first() }
+        }.getOrDefault(emptyList())
     }
 
     val reviews = stats?.totalReviews ?: 0
@@ -125,165 +122,237 @@ fun ProgressScreen(onOpenQuiz: (String) -> Unit = {}) {
     val totalLearnedVal = maxOf(stats?.totalLearned ?: 0, learned)
     val masteryFraction = if (totalLearnedVal == 0) 0f else mastered.toFloat() / totalLearnedVal
 
+    // current CEFR level by cumulative learned words — reactive to
+    // stats/learned, so refreshStats/pull updates move the poster too
+    val levelInfo = remember(levelCounts, totalLearnedVal) {
+        if (levelCounts.isEmpty()) null
+        else {
+            var cum = 0
+            var current = levelCounts.first().first
+            var toNext = 0
+            var fraction = 1f
+            for ((levelId, cnt) in levelCounts) {
+                if (totalLearnedVal < cum + cnt) {
+                    current = levelId
+                    toNext = cum + cnt - totalLearnedVal
+                    fraction = if (cnt > 0) (totalLearnedVal - cum).toFloat() / cnt else 1f
+                    break
+                }
+                cum += cnt
+                current = levelId
+                toNext = 0
+                fraction = 1f
+            }
+            Triple(current, toNext, fraction.coerceIn(0.05f, 1f))
+        }
+    }
+
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 20.dp),
-        ) {
-
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("پیشرفت تو", fontFamily = Lalezar, fontSize = 26.sp, color = Ink)
-                    Text(
-                        "هر روز بهتر از دیروز",
-                        fontSize = 12.sp,
-                        color = Muted,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            }
-
-            Spacer(Modifier.height(16.dp))
-            LevelHero(
-                levelId = levelInfo?.first ?: "A1",
-                toNext = levelInfo?.second ?: 0,
-                progress = levelInfo?.third ?: 0.05f,
+        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+            SunnyHeader(
+                title = "پیشرفت تو",
+                subtitle = "هر روز بهتر از دیروز",
+                kicker = "پوستر پیشرفت",
+                icon = R.drawable.clay_chart,
             )
 
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PrTile(R.drawable.ki_book_hq, faNum(totalLearnedVal), "واژه آموخته", Modifier.weight(1f))
-                PrTile(R.drawable.ki_a_coin, faNum(stats?.totalXp ?: 0), "سکه طلا", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PrTile(R.drawable.ki_a_clock, "$accuracy٪", "دقت تمرین‌ها", Modifier.weight(1f))
-                PrTile(R.drawable.ki_flame, faNum(stats?.currentStreak ?: 0), "روز پیوسته", Modifier.weight(1f))
-            }
-
-            Spacer(Modifier.height(16.dp))
-            WeekChart(week)
-
-            Spacer(Modifier.height(16.dp))
-            MasteryCard(masteryFraction)
-
-            Spacer(Modifier.height(16.dp))
-            // dark quick-quiz shortcut (approved «آزمون سریع»)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Charcoal, RoundedCornerShape(24.dp))
-                    .clickable { onOpenQuiz("review") }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.ki_g_quiz), null, Modifier.size(34.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("آزمون سریع", fontSize = 15.sp, fontWeight = FontWeight.Black, color = Gold)
-                        Text(
-                            "چند سوال جواب بده و سکه جمع کن",
-                            fontSize = 11.sp,
-                            color = Color(0xFFCFC9BD),
-                        )
+            // arch poster: mastery ring + level
+            ArchPanel {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        KickerPill("سطح فعلی: ${levelInfo?.first ?: "A1"}", onGold = true)
+                        Spacer(Modifier.weight(1f))
+                        ClayIcon(R.drawable.clay_medal, 38.dp)
                     }
-                    Text("‹", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Gold)
+                    Spacer(Modifier.height(10.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        MasteryRing(masteryFraction, Modifier.size(144.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                faNum((masteryFraction * 100).toInt()) + "٪",
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Black,
+                                color = OnGold,
+                            )
+                            Text(
+                                "تسلط واژه‌ها",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = OnGold.copy(alpha = 0.72f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    TubeProgress(
+                        fraction = levelInfo?.third ?: 0.05f,
+                        height = 12.dp,
+                        onGold = true,
+                    )
+                    Spacer(Modifier.height(9.dp))
+                    Text(
+                        if ((levelInfo?.second ?: 0) > 0) {
+                            "${faNum(levelInfo?.second ?: 0)} واژه تا سطح بعد"
+                        } else {
+                            "همه واژه‌های این سطح رو گرفتی"
+                        },
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = OnGold,
+                    )
+                    Spacer(Modifier.height(30.dp))
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            SoftCard {
-                DetailRow("تسلط کامل", faNum(mastered))
-                KiaraDivider(Modifier.padding(vertical = 8.dp))
-                DetailRow("رکورد استریک", "${faNum(stats?.longestStreak ?: 0)} روز")
-                KiaraDivider(Modifier.padding(vertical = 8.dp))
-                DetailRow("کل مرورها", faNum(reviews))
-                KiaraDivider(Modifier.padding(vertical = 8.dp))
-                DetailRow("سکه طلا (XP)", faNum(stats?.totalXp ?: 0))
+            // stat bento overlapping the arch
+            Column(Modifier.padding(horizontal = 8.dp).overlapUp(26.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatBlock(
+                        icon = R.drawable.clay_book,
+                        value = faNum(totalLearnedVal),
+                        label = "واژه آموخته",
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    StatBlock(
+                        icon = R.drawable.clay_flame,
+                        value = faNum(stats?.currentStreak ?: 0),
+                        label = "روز پیوسته",
+                        modifier = Modifier.weight(1f),
+                        filled = true,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatBlock(
+                        icon = R.drawable.clay_coin,
+                        value = faNum(stats?.totalXp ?: 0),
+                        label = "امتیاز XP",
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatBlock(
+                        icon = R.drawable.clay_target,
+                        value = "$accuracy٪",
+                        label = "دقت تمرین‌ها",
+                        modifier = Modifier.weight(1.2f),
+                    )
+                }
+            }
+
+            StageSection("فعالیت این هفته")
+            WeekSkyline(week)
+
+            Spacer(Modifier.height(18.dp))
+            // quick-quiz rocket banner
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .shadow(9.dp, RoundedCornerShape(28.dp), ambientColor = CardShadow, spotColor = CardShadow)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Gold, RoundedCornerShape(28.dp))
+                    .clickable(role = Role.Button) { onOpenQuiz("review") }
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClayIcon(R.drawable.clay_rocket, 46.dp)
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "آزمون سریع",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        color = OnGold,
+                    )
+                    Text(
+                        "چند سوال جواب بده و امتیاز جمع کن",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OnGold.copy(alpha = 0.72f),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .background(Color.White.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClayIcon(R.drawable.clay_arrow_back, 26.dp)
+                }
+            }
+
+            StageSection("دفتر رکوردها")
+            StageSheet {
+                LedgerRow(R.drawable.clay_graduation, "تسلط کامل", faNum(mastered))
+                LedgerDivider()
+                LedgerRow(
+                    R.drawable.clay_flame,
+                    "رکورد استریک",
+                    "${faNum(stats?.longestStreak ?: 0)} روز",
+                )
+                LedgerDivider()
+                LedgerRow(R.drawable.clay_refresh, "کل مرورها", faNum(reviews))
+                LedgerDivider()
+                LedgerRow(R.drawable.clay_coin, "امتیاز XP", faNum(stats?.totalXp ?: 0))
+                LedgerDivider()
+                LedgerRow(R.drawable.clay_coin, "سکه‌ها", faNum(coins))
             }
             Text(
                 "این آمار آفلاین از داده‌های محلی ساخته می‌شود و با ورود به حساب بین دستگاه‌ها همگام می‌شود.",
                 fontSize = 11.sp,
+                lineHeight = 18.sp,
                 color = Muted,
-                modifier = Modifier.padding(top = 10.dp, bottom = 24.dp),
+                modifier = Modifier.padding(top = 12.dp, bottom = 28.dp),
             )
-    
         }
     }
 }
 
-/** هیرو پنل: مدال + نشان سطح + کپسول واقعی (پک pr). */
+
+/** Mastery ring on the gold arch — white arc over a translucent track. */
 @Composable
-private fun LevelHero(levelId: String, toNext: Int, progress: Float) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(Cream, RoundedCornerShape(26.dp))
-            .padding(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(contentAlignment = Alignment.Center) {
-                Image(
-                    painterResource(R.drawable.ki_pr_medal),
-                    null,
-                    modifier = Modifier.size(width = 96.dp, height = 112.dp),
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(levelId, fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color(0xFF5C430B))
-                    Text("سطح", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF5C430B))
-                }
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("سطح فعلی: $levelId", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Ink)
-                Spacer(Modifier.height(10.dp))
-                CapsuleBar(fraction = progress, height = 13.dp)
-                Text(
-                    if (toNext > 0) "${faNum(toNext)} واژه تا سطح بعد" else "همه واژه‌های این سطح ✨",
-                    fontSize = 11.sp,
-                    color = Muted,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+private fun MasteryRing(fraction: Float, modifier: Modifier = Modifier) {
+    val f = fraction.coerceIn(0f, 1f)
+    Canvas(modifier) {
+        val stroke = size.width * 0.105f
+        val inset = stroke / 2
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawArc(
+            color = Color.White.copy(alpha = 0.45f),
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke),
+        )
+        if (f > 0f) {
+            drawArc(
+                color = Color.White,
+                startAngle = -90f,
+                sweepAngle = 360f * f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke),
+            )
         }
     }
 }
 
-/** کاشی آمار با کاور کتاب — کارت کرم، آیکون سه‌بعدی، عدد درشت. */
+/** The week as a skyline: clay bars, today vivid with its count on top. */
 @Composable
-private fun PrTile(iconRes: Int, value: String, label: String, modifier: Modifier = Modifier) {
-    SoftCard(modifier = modifier, corner = 22.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(iconRes), null, modifier = Modifier.size(44.dp))
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(value, fontSize = 19.sp, fontWeight = FontWeight.Black, color = Ink)
-                Text(label, fontSize = 11.sp, color = Muted)
-            }
-        }
-    }
-}
-
-/** نمودار هفته — ستون‌های گرد با گرادیان طلا؛ ستون امروز طلایی پررنگ + حلقه. */
-@Composable
-private fun WeekChart(week: List<Int>) {
+private fun WeekSkyline(week: List<Int>) {
     val labels = listOf("ش", "ی", "د", "س", "چ", "پ", "ج")
     val todayIdx = (LocalDate.now().dayOfWeek.value + 1) % 7
-    SoftCard(corner = 26.dp) {
-        Text("فعالیت این هفته", fontSize = 15.sp, fontWeight = FontWeight.Black, color = Ink)
-        Spacer(Modifier.height(14.dp))
+    StageSheet {
         val maxV = maxOf(week.maxOrNull() ?: 0, 1)
         Row(
-            Modifier.fillMaxWidth().height(120.dp),
+            Modifier.fillMaxWidth().height(128.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
@@ -293,7 +362,16 @@ private fun WeekChart(week: List<Int>) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    val hFrac = (v.toFloat() / maxV).coerceIn(if (v > 0) 0.08f else 0f, 1f)
+                    if (v > 0) {
+                        Text(
+                            faNum(v),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (i == todayIdx) GoldDark else Muted,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                    }
+                    val hFrac = (v.toFloat() / maxV).coerceIn(if (v > 0) 0.10f else 0.035f, 1f)
                     Box(
                         Modifier
                             .weight(1f)
@@ -302,7 +380,7 @@ private fun WeekChart(week: List<Int>) {
                     ) {
                         Canvas(
                             Modifier
-                                .fillMaxWidth(0.62f)
+                                .fillMaxWidth(0.66f)
                                 .fillMaxHeight(hFrac),
                         ) {
                             val r = size.width / 2
@@ -313,123 +391,58 @@ private fun WeekChart(week: List<Int>) {
                                 )
                             } else {
                                 drawRoundRect(
-                                    color = Line,
+                                    color = IceCream,
                                     cornerRadius = CornerRadius(r, r),
                                 )
                             }
                         }
                     }
-                    if (i == todayIdx) {
-                        Spacer(Modifier.height(5.dp))
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .androidDot(),
-                        )
-                    } else {
-                        Spacer(Modifier.height(5.dp))
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .background(Color.Transparent),
+                    Spacer(Modifier.height(9.dp))
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .background(if (i == todayIdx) Gold else GoldLight, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            labels[i],
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (i == todayIdx) OnGold else Muted,
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            labels.forEachIndexed { i, l ->
-                Text(
-                    l,
-                    fontSize = 11.sp,
-                    fontWeight = if (i == todayIdx) FontWeight.Black else FontWeight.SemiBold,
-                    color = if (i == todayIdx) Ink else Muted,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
     }
 }
 
-private fun Modifier.androidDot(): Modifier = this.background(Gold, androidx.compose.foundation.shape.CircleShape)
-
-/** کارت تسلط — pr-disc با حلقهٔ conic واقعی داخل فرورفتگی (درصد mastered). */
 @Composable
-private fun MasteryCard(fraction: Float) {
-    SoftCard(corner = 26.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(128.dp)) {
-                Image(
-                    painterResource(R.drawable.ki_pr_disc),
-                    null,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                MasteryRing(fraction, Modifier.size(72.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("تسلط واژه‌ها", fontFamily = Lalezar, fontSize = 21.sp, color = Ink)
-                Text(
-                    "واژه‌هایی که ۴ بار درست جواب دادی دیگر برنمی‌گردند — این‌ها دارایی واقعی تو هستند.",
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp,
-                    color = Muted,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-        }
-    }
-}
-
-/** حلقهٔ درصد تسلط — conic arc gold on a hairline track. */
-@Composable
-private fun MasteryRing(fraction: Float, modifier: Modifier = Modifier) {
-    val f = fraction.coerceIn(0f, 1f)
-    Canvas(modifier) {
-        val stroke = size.width * 0.12f
-        val inset = stroke / 2
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        drawArc(
-            color = Color(0xFFEFEAE0),
-            startAngle = 90f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = stroke),
-        )
-        drawArc(
-            brush = CapsuleGradient,
-            startAngle = 90f,
-            sweepAngle = 360f * f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = stroke),
-        )
-        // center text is drawn by the parent Column overlay
-    }
-    Column(
-        modifier,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun LedgerRow(icon: Int, label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        ClayIcon(icon, 34.dp)
+        Spacer(Modifier.width(12.dp))
         Text(
-            faNum((f * 100).toInt()) + "٪",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Black,
+            label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
             color = Ink,
+            modifier = Modifier.weight(1f),
         )
-        Text("تسلط", fontSize = 9.sp, color = Muted)
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.Black, color = GoldDark)
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 14.sp, color = Ink, fontWeight = FontWeight.Medium)
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Black, color = GoldDark)
-    }
+private fun LedgerDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 52.dp)
+            .height(1.dp)
+            .background(Line),
+    )
 }

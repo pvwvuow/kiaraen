@@ -1,7 +1,7 @@
 package com.kiaraen.app.ui.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,9 +31,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,25 +43,30 @@ import com.kiaraen.app.R
 import com.kiaraen.app.ui.common.LOCAL_USER_ID
 import com.kiaraen.app.ui.common.LocalAppContainer
 import com.kiaraen.app.ui.common.rememberUserId
-import com.kiaraen.app.ui.kiara.DetailHeader
-import com.kiaraen.app.ui.kiara.KiaraDivider
+import com.kiaraen.app.ui.kiara.BigAction
+import com.kiaraen.app.ui.kiara.ClayIcon
 import com.kiaraen.app.ui.kiara.KiaraSwitch
-import com.kiaraen.app.ui.kiara.SegmentedPill
+import com.kiaraen.app.ui.kiara.StageSection
+import com.kiaraen.app.ui.kiara.StageSheet
+import com.kiaraen.app.ui.kiara.SunnyHeader
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
+import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Cream
-import com.kiaraen.app.ui.theme.Danger
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
+import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
-import com.kiaraen.app.ui.theme.Paper
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.widthIn
 
 /**
- * تنظیمات — the approved #settings screen: three groups (یادگیری / حساب کاربری
- * / دربارهٔ kiara) with real switches + the pronunciation-speed segment,
- * saved-words counter, rate/invite/share rows and the sign-out pill.
+ * تنظیمات — from-scratch «اتاق کنترل» (2026-12-26): learning panel with
+ * real switches and speed orbs, account tiles, about rows, and the
+ * sign-out dock. Every control writes the same AppPrefs as before.
  */
 @Composable
 fun SettingsScreen(
@@ -76,6 +86,14 @@ fun SettingsScreen(
     var meaningFirst by remember { mutableStateOf(false) }
     var savedCount by remember { mutableStateOf(0) }
     var signingOut by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteFailed by remember { mutableStateOf(false) }
+    var telegramName by remember { mutableStateOf<String?>(null) }
+    var telegramLinked by remember { mutableStateOf(false) }
+    var telegramBusy by remember { mutableStateOf(false) }
+    var telegramStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(userId) {
         sounds = container.appPrefs.soundsOn.first()
@@ -88,71 +106,250 @@ fun SettingsScreen(
         savedCount = runCatching {
             container.database.progressDao().bookmarkedWords(userId).size
         }.getOrDefault(0)
+        if (userId != LOCAL_USER_ID) {
+            container.authRepository.telegramLink()?.let { link ->
+                telegramLinked = true
+                telegramName = link.telegramUsername?.let { "@$it" }
+            }
+        }
+    }
+
+    /* Telegram linking (signed-in): same Worker deep-link flow as web.
+       Login-with-Telegram stays WebView-only (docs/10 token_hash blocker),
+       but linking an existing account needs no session conversion. */
+    var unlinkArmedAt by remember { mutableStateOf(0L) }
+    fun connectTelegram() {
+        if (telegramBusy) return
+        if (telegramLinked) {
+            // two-step: first tap arms + explains, second within 6s unlinks
+            val now = System.currentTimeMillis()
+            if (now - unlinkArmedAt > 6000) {
+                unlinkArmedAt = now
+                telegramStatus = "برای جدا کردن تلگرام دوباره بزن؛ پیشرفت هر دو طرف می‌مونه"
+                return
+            }
+            unlinkArmedAt = 0L
+            telegramBusy = true
+            scope.launch {
+                container.authRepository.unlinkTelegram()
+                    .onSuccess {
+                        telegramLinked = false
+                        telegramName = null
+                        telegramStatus = "تلگرام از حسابت جدا شد"
+                    }
+                    .onFailure { t ->
+                        telegramStatus = when {
+                            (t as? com.kiaraen.app.data.remote.TelegramLinkException)?.status == 409 ->
+                                "این حساب فقط با تلگرام ساخته شده؛ اول ایمیل و رمز اضافه کن"
+                            (t as? com.kiaraen.app.data.remote.TelegramLinkException)?.status == 503 ->
+                                "جدا کردن تلگرام هنوز روی سرور فعال نشده"
+                            else -> "جدا کردن تلگرام نشد؛ اینترنت رو چک کن"
+                        }
+                    }
+                telegramBusy = false
+            }
+            return
+        }
+        telegramBusy = true
+        telegramStatus = null
+        scope.launch {
+            val start = container.authRepository.startTelegramLink()
+            start.onFailure { t ->
+                telegramBusy = false
+                telegramStatus = when {
+                    t is com.kiaraen.app.data.repository.NotConfiguredException ->
+                        "اتصال به سرور هنوز تنظیم نشده"
+                    (t as? com.kiaraen.app.data.remote.TelegramLinkException)?.status == 503 ->
+                        "اتصال تلگرام هنوز روی سرور فعال نشده"
+                    else -> "اتصال به ربات تلگرام نشد؛ اینترنت رو چک کن"
+                }
+            }
+            start.onSuccess { flow ->
+                telegramStatus = "تلگرام باز شد؛ توی ربات «تأیید» رو بزن. " +
+                    "کد تطبیق: ${flow.fingerprint} — باید با کد ربات یکی باشه"
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(flow.deepLink),
+                        ),
+                    )
+                }
+                val deadline = System.currentTimeMillis() + flow.expiresInSeconds * 1000
+                var done = false
+                while (!done && System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(2500)
+                    val status = container.authRepository.pollTelegramLink(flow.code)
+                        .getOrNull() ?: continue   // transient network: keep polling
+                    when (status) {
+                        "pending", "await_confirm" -> Unit
+                        "linked" -> {
+                            done = true
+                            telegramLinked = true
+                            telegramStatus = "تلگرامت به حسابت وصل شد ✅"
+                            container.authRepository.telegramLink()?.let { link ->
+                                telegramName = link.telegramUsername?.let { "@$it" }
+                            }
+                            runCatching { com.kiaraen.app.data.sync.SyncWorker.enqueueOneShot(context, pull = true) }
+                        }
+                        "conflict" -> {
+                            done = true
+                            telegramStatus = "این تلگرام قبلاً به یه حساب دیگه وصله؛ اول از اونجا جداش کن"
+                        }
+                        else -> {
+                            done = true
+                            telegramStatus = "کد تلگرام منقضی یا لغو شد؛ دوباره تلاش کن"
+                        }
+                    }
+                }
+                if (!done) telegramStatus = "کد تلگرام منقضی شد؛ دوباره تلاش کن"
+                telegramBusy = false
+            }
+        }
     }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(Paper)
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 20.dp),
-        ) {
+        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+            SunnyHeader(
+                title = "تنظیمات",
+                subtitle = "شخصی‌سازی kiara",
+                kicker = "اتاق کنترل",
+                icon = R.drawable.clay_gear,
+                onBack = onBack,
+            )
 
-            Spacer(Modifier.height(14.dp))
-            DetailHeader(title = "تنظیمات", subtitle = "شخصی‌سازی kiara", onBack = onBack)
-
-            GroupLabel("یادگیری")
-            GroupCard {
-                SwitchRow(R.drawable.ki_g_speaker, "صداها", "افکت‌ها و صدای درست و غلط", sounds) {
+            StageSection("یادگیری")
+            StageSheet {
+                SwitchRow(R.drawable.clay_speaker, "صداها", "افکت و لرزش پاسخ درست و غلط", sounds) {
                     sounds = it
-                    scope.launch { runCatching { container.appPrefs.setSoundsOn(it) } }
+                    container.writeScope.launch { runCatching { container.appPrefs.setSoundsOn(it) } }
                 }
-                KiaraDivider(Modifier.padding(horizontal = 16.dp))
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                PanelDivider()
+                Column(Modifier.padding(vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.ki_g_mic), null, Modifier.size(30.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text("سرعت تلفظ", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Spacer(Modifier.weight(1f))
-                        SegmentedPill(
-                            options = listOf("کند", "معمولی", "سریع"),
-                            selected = rate,
-                            onSelect = { i ->
-                                rate = i
-                                scope.launch {
-                                    runCatching {
-                                        container.appPrefs.setSpeechRate(listOf("slow", "normal", "fast")[i])
-                                    }
+                        IconBadge(R.drawable.clay_headphones)
+                        Spacer(Modifier.width(13.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "سرعت تلفظ",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Ink,
+                            )
+                            Text("صدای واژه‌ها چقدر تند باشه؟", fontSize = 11.5.sp, color = Muted)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        listOf("کند", "معمولی", "سریع").forEachIndexed { i, label ->
+                            val selected = i == rate
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier
+                                        .size(if (selected) 62.dp else 52.dp)
+                                        .background(if (selected) Gold else GoldLight, CircleShape)
+                                        .border(1.5.dp, if (selected) Gold else Line, CircleShape)
+                                        .selectable(selected = selected, role = Role.RadioButton) {
+                                            rate = i
+                                            container.writeScope.launch {
+                                                runCatching {
+                                                    container.appPrefs.setSpeechRate(
+                                                        listOf("slow", "normal", "fast")[i],
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ClayIcon(
+                                        when (i) {
+                                            0 -> R.drawable.clay_cloud_sun
+                                            1 -> R.drawable.clay_speaker
+                                            else -> R.drawable.clay_rocket
+                                        },
+                                        if (selected) 44.dp else 36.dp,
+                                    )
                                 }
-                            },
+                                Spacer(Modifier.height(7.dp))
+                                Text(
+                                    label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                                    color = if (selected) Ink else Muted,
+                                )
+                            }
+                        }
+                    }
+                }
+                PanelDivider()
+                SwitchRow(
+                    R.drawable.clay_eye,
+                    "نمایش خودکار معنی",
+                    "معنی کارت بعد از چند ثانیه خودش باز شود",
+                    meaningFirst,
+                ) {
+                    meaningFirst = it
+                    container.writeScope.launch { runCatching { container.appPrefs.setShowMeaningFirst(it) } }
+                }
+            }
+
+            StageSection("حساب کاربری")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AccountTile(
+                    icon = R.drawable.clay_pencil,
+                    title = "ویرایش پروفایل",
+                    value = "نام و آواتار تو",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenEditProfile,
+                )
+                AccountTile(
+                    icon = R.drawable.clay_bookmark,
+                    title = "واژه‌های ذخیره‌شده",
+                    value = "${faNum(savedCount)} واژه",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenSavedWords,
+                )
+            }
+
+            if (userId != LOCAL_USER_ID) {
+                StageSection("اتصال تلگرام")
+                StageSheet {
+                    NavRow(
+                        R.drawable.clay_globe,
+                        if (telegramLinked) "تلگرام وصله" else "وصل‌کردن تلگرام",
+                        telegramName
+                            ?: if (telegramLinked) "پیشرفت ربات و اپ همگام است"
+                            else "پیشرفتت با ربات @kiaraENbot یکی بشه",
+                    ) { connectTelegram() }
+                    telegramStatus?.let { status ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            status,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldDark,
+                        )
+                    }
+                    if (telegramBusy) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "منتظر تأیید توی تلگرام…",
+                            fontSize = 12.sp,
+                            color = Muted,
                         )
                     }
                 }
-                KiaraDivider(Modifier.padding(horizontal = 16.dp))
-                SwitchRow(R.drawable.ki_g_chart, "نمایش خودکار معنی", "پشت فلش‌کارت بدون اشاره باز شود", meaningFirst) {
-                    meaningFirst = it
-                    scope.launch { runCatching { container.appPrefs.setShowMeaningFirst(it) } }
-                }
             }
 
-            GroupLabel("حساب کاربری")
-            GroupCard {
-                NavRow(R.drawable.ki_person, "ویرایش پروفایل", "نام و آواتار تو") { onOpenEditProfile() }
-                KiaraDivider(Modifier.padding(horizontal = 16.dp))
-                NavRow(R.drawable.ki_ui_bookmark, "واژه‌های ذخیره‌شده", "${faNum(savedCount)} واژه") {
-                    onOpenSavedWords()
-                }
-            }
-
-            GroupLabel("دربارهٔ kiara")
-            GroupCard {
-                NavRow(R.drawable.ki_trophy_gold, "امتیاز به kiara", "اگر لذت بردی به ما ستاره بده") {
+            StageSection("دربارهٔ kiara")
+            StageSheet {
+                NavRow(R.drawable.clay_star, "امتیاز به kiara", "اگر لذت بردی به ما ستاره بده") {
                     runCatching {
                         val i = android.content.Intent(
                             android.content.Intent.ACTION_VIEW,
@@ -161,8 +358,8 @@ fun SettingsScreen(
                         context.startActivity(i)
                     }
                 }
-                KiaraDivider(Modifier.padding(horizontal = 16.dp))
-                NavRow(R.drawable.ki_g_gift, "اشتراک‌گذاری اپ", "معرفی kiara به دوستات") {
+                PanelDivider()
+                NavRow(R.drawable.clay_share, "اشتراک‌گذاری اپ", "معرفی kiara به دوستات") {
                     runCatching {
                         val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -174,76 +371,178 @@ fun SettingsScreen(
                         context.startActivity(android.content.Intent.createChooser(i, "اشتراک‌گذاری kiara"))
                     }
                 }
-                KiaraDivider(Modifier.padding(horizontal = 16.dp))
-                InfoRow("نسخهٔ برنامه", BuildConfig.VERSION_NAME)
-            }
-
-            Spacer(Modifier.height(18.dp))
-            if (userId == LOCAL_USER_ID) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Cream, RoundedCornerShape(percent = 50))
-                        .clickable { onGoAuth() }
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
+                PanelDivider()
+                NavRow(R.drawable.clay_lock, "حریم خصوصی", "چه داده‌ای داریم و چطور حذفش کنی") {
+                    showPrivacy = true
+                }
+                PanelDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconBadge(R.drawable.clay_calendar)
+                    Spacer(Modifier.width(13.dp))
                     Text(
-                        "ورود یا ثبت‌نام",
-                        fontSize = 14.sp,
+                        "نسخهٔ برنامه",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Black,
                         color = Ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        BuildConfig.VERSION_NAME,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Muted,
                     )
                 }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            if (userId == LOCAL_USER_ID) {
+                BigAction(
+                    text = "ورود یا ثبت‌نام",
+                    onClick = onGoAuth,
+                    icon = R.drawable.clay_key,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Cream, RoundedCornerShape(percent = 50))
-                        .clickable(enabled = !signingOut) {
+                BigAction(
+                    text = if (signingOut) "در حال خروج…" else "خروج از حساب کاربری",
+                    onClick = {
+                        if (!signingOut) {
                             signingOut = true
                             scope.launch {
                                 runCatching { container.authRepository.signOut() }
                                 runCatching { container.appPrefs.setGuestMode(false) }
+                                runCatching { container.appPrefs.clearIdentityPrefs() }
                                 onSignOut()
                             }
                         }
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (signingOut) "در حال خروج…" else "خروج از حساب کاربری",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Danger,
-                    )
-                }
+                    },
+                    icon = R.drawable.clay_logout,
+                    filled = false,
+                    enabled = !signingOut,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            Spacer(Modifier.height(26.dp))
-    
+            if (userId != LOCAL_USER_ID) {
+                Spacer(Modifier.height(12.dp))
+                BigAction(
+                    text = if (deleting) "در حال حذف…" else "حذف حساب کاربری",
+                    onClick = { if (!deleting) confirmDelete = true },
+                    icon = R.drawable.clay_lock,
+                    filled = false,
+                    enabled = !deleting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(30.dp))
         }
+    }
+
+    if (showPrivacy) {
+        AlertDialog(
+            onDismissRequest = { showPrivacy = false },
+            title = { Text("حریم خصوصی کیارا", fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    "چه داده‌ای داریم؟ ایمیل و نام نمایشی حساب (با ورود گوگل: نام، ایمیل و عکس پروفایل)، " +
+                        "پیشرفت یادگیری، و فقط اگر خودت وصل کنی شناسه و نام کاربری تلگرام. " +
+                        "بدون حساب، پیشرفت فقط روی گوشی خودت می‌ماند.\n\n" +
+                        "حساب و پیشرفت ابری روی Supabase و ربات تلگرام روی Cloudflare است. " +
+                        "داده‌ات را نمی‌فروشیم و تبلیغ و ردیاب تبلیغاتی نداریم.\n\n" +
+                        "حذف حساب از همین صفحه حساب، پیشرفت ابری و اتصال تلگرام را برای همیشه پاک می‌کند. " +
+                        "داده ربات جداست و از داخل ربات با «حذف همه دیتای من» پاک می‌شود.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacy = false }) { Text("فهمیدم") }
+            },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) confirmDelete = false },
+            title = { Text("حسابت حذف شود؟", fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    if (deleteFailed) {
+                        "حذف انجام نشد؛ اینترنت را چک کن و دوباره تلاش کن."
+                    } else {
+                        "حساب، پیشرفت ابری و اتصال تلگرام برای همیشه پاک می‌شود و برگشتی ندارد. " +
+                            "داده ربات تلگرام جداست و از داخل ربات پاک می‌شود."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        deleting = true
+                        deleteFailed = false
+                        scope.launch {
+                            val result = container.authRepository.deleteAccount()
+                            deleting = false
+                            if (result.isSuccess) {
+                                // local Room rows of the deleted account go too,
+                                // or they would merge into the next account
+                                runCatching {
+                                    // through the single write queue: a direct
+                                    // DAO clear could interleave with an
+                                    // in-flight grade/quiz write for this
+                                    // account and resurrect deleted rows
+                                    container.progressRepository.clearUserData(userId)
+                                }
+                                // The WebView backup mirror holds the same
+                                // progress; leaving it resurrects the deleted
+                                // account's state on the next web load.
+                                runCatching {
+                                    File(context.filesDir, "kiara-web-state.json").delete()
+                                    File(context.filesDir, "kiara-web-state.json.tmp").delete()
+                                }
+                                confirmDelete = false
+                                runCatching { container.appPrefs.setGuestMode(false) }
+                                runCatching { container.appPrefs.clearIdentityPrefs() }
+                                onSignOut()
+                            } else {
+                                deleteFailed = true
+                            }
+                        }
+                    },
+                ) { Text(if (deleting) "در حال حذف…" else "آره، حذف کن") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = { confirmDelete = false },
+                ) { Text("نه، نگهش دار") }
+            },
+        )
+    }
+}
+
+
+@Composable
+private fun IconBadge(icon: Int) {
+    Box(
+        Modifier
+            .size(46.dp)
+            .background(GoldLight, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        ClayIcon(icon, 36.dp)
     }
 }
 
 @Composable
-private fun GroupLabel(text: String) {
-    Text(
-        text,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Black,
-        color = Muted,
-        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
-    )
-}
-
-@Composable
-private fun GroupCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(
+private fun PanelDivider() {
+    Box(
         Modifier
             .fillMaxWidth()
-            .background(Cream, RoundedCornerShape(24.dp))
-            .padding(vertical = 6.dp),
-        content = content,
+            .padding(start = 67.dp, top = 6.dp, bottom = 6.dp)
+            .height(1.dp)
+            .background(Line),
     )
 }
 
@@ -256,18 +555,44 @@ private fun SwitchRow(
     onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(icon), null, Modifier.size(30.dp))
-        Spacer(Modifier.width(12.dp))
+        IconBadge(icon)
+        Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-            Text(subtitle, fontSize = 11.sp, color = Muted)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, color = Ink)
+            Text(subtitle, fontSize = 11.5.sp, color = Muted)
         }
         KiaraSwitch(on = checked, onChange = onChange)
+    }
+}
+
+@Composable
+private fun AccountTile(
+    icon: Int,
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Cream, RoundedCornerShape(26.dp))
+            .border(1.dp, Line, RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(15.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ClayIcon(icon, 40.dp)
+            Spacer(Modifier.weight(1f))
+            ClayIcon(R.drawable.clay_arrow_back, 22.dp)
+        }
+        Spacer(Modifier.height(11.dp))
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, color = Ink, maxLines = 1)
+        Text(value, fontSize = 12.sp, color = Muted, maxLines = 1)
     }
 }
 
@@ -276,32 +601,16 @@ private fun NavRow(icon: Int, title: String, value: String, onClick: () -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .clickable(role = Role.Button) { onClick() }
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(icon), null, Modifier.size(28.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 12.sp, color = Muted)
-        Spacer(Modifier.width(8.dp))
-        Text("‹", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Muted)
-    }
-}
-
-@Composable
-private fun InfoRow(title: String, value: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(painterResource(R.drawable.ki_aacal), null, Modifier.size(28.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Muted)
+        IconBadge(icon)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, color = Ink)
+            Text(value, fontSize = 11.5.sp, color = Muted)
+        }
+        ClayIcon(R.drawable.clay_arrow_back, 24.dp)
     }
 }

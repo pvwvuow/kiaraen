@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -34,8 +37,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,26 +53,39 @@ import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
 import com.kiaraen.app.ui.common.LocalAppContainer
 import com.kiaraen.app.ui.common.rememberUserId
-import com.kiaraen.app.ui.kiara.CapsuleBar
-import com.kiaraen.app.ui.kiara.ClayButton
-import com.kiaraen.app.ui.kiara.DetailHeader
-import com.kiaraen.app.ui.kiara.OutlineButton
+import com.kiaraen.app.domain.isLessonId
+import com.kiaraen.app.domain.lessonTickMark
+import com.kiaraen.app.ui.kiara.ArchPanel
+import com.kiaraen.app.ui.kiara.BigAction
+import com.kiaraen.app.ui.kiara.ClayBack
+import com.kiaraen.app.ui.kiara.ClayIcon
+import com.kiaraen.app.ui.kiara.KickerPill
+import com.kiaraen.app.ui.kiara.StageSection
+import com.kiaraen.app.ui.kiara.StageSheet
+import com.kiaraen.app.ui.kiara.SunnyHeader
+import com.kiaraen.app.ui.kiara.TubeProgress
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.overlapUp
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
+import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldDark
+import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Lalezar
+import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
-import com.kiaraen.app.ui.theme.Paper
+import com.kiaraen.app.ui.theme.OnGold
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.widthIn
 
 /**
- * پکیج سطح — the approved #level screen: hero with the level book
- * (gold/ivory) + badge, real progress tube, «ادامه یادگیری» + «آزمون سطح»
- * CTAs, then the 2-per-row category grid with covers and per-category
- * learned progress. [directLevel] opens straight into a level behind the
- * cinematic «در حال آماده‌سازی پکیج سطح…» loader (approved #level-load).
+ * پکیج سطح — from-scratch «مسیر کوهستان» (2026-12-26): the picker is a
+ * winding trail of level nodes; a level opens on a stairs poster with
+ * real progress, «ادامه یادگیری» + «آزمون سطح» in the sheet, then the
+ * categories as alternating trail stops with per-category progress.
+ * [directLevel] opens straight into a level behind the loader.
  */
 @Composable
 fun LevelsScreen(
@@ -79,45 +101,93 @@ fun LevelsScreen(
     val levelsFlow = remember { contentDao.levels() }
     val levels by levelsFlow.collectAsState(initial = emptyList())
 
-    BackHandler(enabled = selectedLevel != null) { onBack() }
+    /* Detail back (system gesture AND the header ClayBack) returns to the
+       picker when the level was picked here; only a direct entry exits. */
+    val detailBack: () -> Unit = { if (directLevel == null) selectedLevel = null else onBack() }
+    BackHandler(enabled = selectedLevel != null) { detailBack() }
 
     val levelId = selectedLevel
     if (levelId == null) {
-        // picker (kept simple; the books shelf on «واژه‌ها» is the main entry)
+        // winding trail picker
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Paper)
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxSize().stageBackground(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Text(
-                    "سطح‌ها",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Ink,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
-                )
+                Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+                    SunnyHeader(
+                        title = "سطح‌ها",
+                        subtitle = "مسیر رو قدم‌به‌قدم بالا برو",
+                        kicker = "مسیر کوهستان",
+                        icon = R.drawable.clay_stairs,
+                        onBack = onBack,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
             }
             items(levels.size) { i ->
                 val lv = levels[i]
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Cream, RoundedCornerShape(18.dp))
-                        .clickable { selectedLevel = lv.id }
-                        .padding(16.dp),
+                Box(
+                    Modifier.stageColumn().padding(horizontal = 20.dp),
+                    contentAlignment = if (i % 2 == 0) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Text(lv.title, fontSize = 16.sp, fontWeight = FontWeight.Black, color = Ink)
+                    Row(
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .shadow(7.dp, RoundedCornerShape(28.dp), ambientColor = CardShadow, spotColor = CardShadow)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(if (i % 2 == 0) Gold else Cream, RoundedCornerShape(28.dp))
+                            .then(
+                                if (i % 2 == 0) Modifier
+                                else Modifier.border(1.dp, Line, RoundedCornerShape(28.dp)),
+                            )
+                            .selectable(selected = lv.id == selectedLevel, role = Role.RadioButton) {
+                                selectedLevel = lv.id
+                            }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(52.dp)
+                                .background(
+                                    if (i % 2 == 0) Color.White.copy(alpha = 0.55f) else GoldLight,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                lv.id,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (i % 2 == 0) OnGold else GoldDark,
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                lv.title,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (i % 2 == 0) OnGold else Ink,
+                            )
+                            Text(
+                                "ایستگاه ${faNum(i + 1)} مسیر",
+                                fontSize = 12.sp,
+                                color = if (i % 2 == 0) OnGold.copy(alpha = 0.72f) else Muted,
+                            )
+                        }
+                        ClayIcon(R.drawable.clay_arrow_back, 26.dp)
+                    }
                 }
+                Spacer(Modifier.height(14.dp))
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     } else {
         LevelDetail(
             levelId = levelId,
-            onBack = onBack,
+            onBack = detailBack,
             onOpenQuiz = onOpenQuiz,
             onOpenLearn = onOpenLearn,
         )
@@ -144,6 +214,18 @@ private fun LevelDetail(
     val perCat by remember(uid) { progressDao.learnedPerCategory(uid) }
         .collectAsState(initial = emptyList())
     val perCatMap = remember(perCat) { perCat.associate { it.catId to it.cnt } }
+    val ticks by remember(uid) { progressDao.lessonTicks(uid) }.collectAsState(initial = emptyList())
+    val tickMap = remember(ticks) {
+        ticks.associate { row ->
+            row.catId to lessonTickMark(
+                row.totalWords, row.readWords, row.mistakeWords,
+                row.passed == 1, row.failed == 1,
+            )
+        }
+    }
+    val passedLessons = remember(ticks) {
+        ticks.filter { it.passed == 1 }.map { it.lessonId }.toSet()
+    }
 
     val levelTag = remember(levelId) {
         mapOf(
@@ -153,181 +235,193 @@ private fun LevelDetail(
     }
     val progress = if (wordCount > 0) learnedInLv.toFloat() / wordCount else 0f
 
-    Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(14.dp))
-            DetailHeader(
-                title = "سطح $levelId",
-                subtitle = "${faNum(wordCount)} واژه · $levelTag",
-                onBack = onBack,
-            )
-
-            LazyColumn(Modifier.weight(1f)) {
-                item {
-                    // hero — approved «پکیج واژگان» card
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Cream, RoundedCornerShape(26.dp))
-                            .padding(18.dp),
+    Box(Modifier.fillMaxSize().stageBackground(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(Modifier.fillMaxSize().stageColumn().padding(horizontal = 20.dp)) {
+            item {
+                Spacer(Modifier.height(16.dp))
+                ArchPanel {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Row {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "پکیج واژگان $levelId",
-                                    fontFamily = Lalezar,
-                                    fontSize = 24.sp,
-                                    color = Ink,
-                                )
-                                Text(
-                                    "واژه‌های اصلی این سطح برای مکالمهٔ روزمره و حرفه‌ای.",
-                                    fontSize = 12.sp,
-                                    lineHeight = 19.sp,
-                                    color = Muted,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                CapsuleBar(fraction = progress, height = 12.dp)
-                                Text(
-                                    "${faNum(learnedInLv)} از ${faNum(wordCount)} واژه مرور شده · ${faNum((progress * 100).toInt())}٪",
-                                    fontSize = 11.sp,
-                                    color = Muted,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    ClayButton(
-                                        text = "ادامه یادگیری",
-                                        onClick = { onOpenLearn("level:$levelId", "flash") },
-                                        modifier = Modifier.weight(1f),
-                                        height = 48.dp,
-                                        fontSize = 14.sp,
-                                    )
-                                    OutlineButton(
-                                        text = "آزمون سطح",
-                                        onClick = { onOpenQuiz("level:$levelId") },
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                        fontSize = 13.sp,
-                                    )
-                                }
-                            }
-                            Box(contentAlignment = Alignment.TopCenter) {
-                                Image(
-                                    painterResource(
-                                        if (isGoldLevel(levelId)) R.drawable.ki_book_gold else R.drawable.ki_book_ivory,
-                                    ),
-                                    null,
-                                    modifier = Modifier.size(width = 96.dp, height = 112.dp),
-                                )
-                                Box(
-                                    Modifier
-                                        .padding(top = 8.dp)
-                                        .background(Gold, RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(levelId, fontSize = 12.sp, fontWeight = FontWeight.Black, color = Ink)
-                                }
-                            }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            KickerPill(
+                                "${faNum(wordCount)} واژه · $levelTag",
+                                onGold = true,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            ClayBack(onBack, size = 44.dp)
                         }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("دسته‌بندی واژه‌ها", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Ink)
+                        Spacer(Modifier.height(8.dp))
+                        ClayIcon(R.drawable.clay_stairs, 76.dp)
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "${faNum(cats.size)} دسته",
-                            fontSize = 11.sp,
-                            color = Muted,
+                            when {
+                                levelId.startsWith("book") -> "جلد ${levelId.removePrefix("book")}"
+                                levelId == "extra" -> "واژه‌های اضافه"
+                                else -> "پکیج واژگان $levelId"
+                            },
+                            fontFamily = Lalezar,
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            color = OnGold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            "واژه‌های اصلی این سطح برای مکالمهٔ روزمره و حرفه‌ای.",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OnGold.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        TubeProgress(fraction = progress, height = 12.dp, onGold = true)
+                        Spacer(Modifier.height(9.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "${faNum(learnedInLv)} از ${faNum(wordCount)} واژه مرور شده",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = OnGold,
+                            )
+                            Text(
+                                "${faNum((progress * 100).toInt())}٪ مسیر",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = OnGold.copy(alpha = 0.72f),
+                            )
+                        }
+                        Spacer(Modifier.height(36.dp))
+                    }
+                }
+                StageSheet(Modifier.padding(horizontal = 10.dp).overlapUp(30.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BigAction(
+                            text = "ادامه یادگیری",
+                            onClick = {
+                                /* Book levels continue at the first not-yet-passed
+                                   unit (web currentPos), never a random level sample. */
+                                val nextUnit = cats.firstOrNull {
+                                    isLessonId(it.key) && it.key !in passedLessons
+                                } ?: cats.lastOrNull { isLessonId(it.key) }
+                                if (nextUnit != null) onOpenLearn("category:${nextUnit.id}", "flash")
+                                else onOpenLearn("level:$levelId", "flash")
+                            },
+                            icon = R.drawable.clay_play,
+                            modifier = Modifier.weight(1f),
+                        )
+                        BigAction(
+                            text = "آزمون سطح",
+                            onClick = { onOpenQuiz("level:$levelId") },
+                            icon = R.drawable.clay_quiz,
+                            filled = false,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
-
-                // category grid — 2 per row (approved), lazy chunks
-                val rows = cats.chunked(2)
-                rows.forEachIndexed { rowIndex, pair ->
-                    item(key = "row_$rowIndex") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { cat ->
-                                CategoryCard(
-                                    title = cat.title,
-                                    catId = cat.id,
-                                    iconRes = catCoverRes(cats.indexOf(cat)),
-                                    modifier = Modifier.weight(1f),
-                                ) { onOpenLearn("category:${cat.id}", "flash") }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                }
-                item { Spacer(Modifier.height(26.dp)) }
+                StageSection(
+                    "دسته‌بندی واژه‌ها",
+                    actionText = "${faNum(cats.size)} دسته",
+                )
             }
+
+            items(cats.size) { i ->
+                val cat = cats[i]
+                CategoryStop(
+                    title = cat.title,
+                    catId = cat.id,
+                    iconRes = catCoverRes(i),
+                    learned = perCatMap[cat.id] ?: 0,
+                    tick = tickMap[cat.id].orEmpty(),
+                    flip = i % 2 == 1,
+                ) { onOpenLearn("category:${cat.id}", "flash") }
+                Spacer(Modifier.height(12.dp))
+            }
+            item { Spacer(Modifier.height(26.dp)) }
         }
-        // level-load cinematic overlay (approved #level-load)
         LevelLoader()
     }
 }
 
-/** کارت دسته: کاور کتاب + نام + شمارنده واژه — گرید ۲تایی طرح. */
+
+/** One trail stop: cover disc, title, real per-category progress. */
 @Composable
-private fun CategoryCard(
+private fun CategoryStop(
     title: String,
     catId: Long,
     iconRes: Int,
-    modifier: Modifier = Modifier,
+    learned: Int,
+    tick: String = "",
+    flip: Boolean,
     onClick: () -> Unit,
 ) {
     val container = LocalAppContainer.current
     val total by remember(catId) { container.database.contentDao().wordCountOfCategory(catId) }
         .collectAsState(initial = 0)
-
-    Column(
-        modifier
-            .background(Cream, RoundedCornerShape(22.dp))
-            .clickable { onClick() }
-            .padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val fraction = if (total > 0) (learned.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Box(
+        Modifier.fillMaxWidth(),
+        contentAlignment = if (flip) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Image(
-            painterResource(iconRes),
-            null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(92.dp),
-        )
-        Text(
-            title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Black,
-            color = Ink,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            "${faNum(total)} واژه",
-            fontSize = 10.sp,
-            color = Muted,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        Row(
+            Modifier
+                .fillMaxWidth(0.92f)
+                .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Cream, RoundedCornerShape(26.dp))
+                .border(1.dp, Line, RoundedCornerShape(26.dp))
+                .clickable(role = Role.Button) { onClick() }
+                .padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .background(GoldLight, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(58.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(7.dp))
+                TubeProgress(fraction = fraction, height = 8.dp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${faNum(learned)} از ${faNum(total)} واژه" +
+                        if (tick.isNotEmpty()) " · $tick" else "",
+                    fontSize = 11.5.sp,
+                    color = Muted,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            ClayIcon(R.drawable.clay_arrow_back, 24.dp)
+        }
     }
 }
 
-/** کاور دسته از ۱۶ کتاب موضوعی (چرخش پایدار). */
+/** کاور دسته از ۱۶ کتاب موضوعی clay (چرخش پایدار). */
 internal fun catCoverRes(index: Int): Int = com.kiaraen.app.ui.words.topicCoverRes(index)
 
-private fun isGoldLevel(id: String): Boolean = when (id) {
-    "A1", "B1", "C1" -> true
-    else -> false
-}
-
 /**
- * لودر سینمایی — approved level-load: paper overlay, the level book scales
- * in, khead peeks from behind, caption + 3 bouncing dots, fade out (~2.4s,
- * skippable by tap).
+ * لودر سطح — the level book rises on a yellow arch while Kiara (back
+ * view, no face) peeks over it; tap to skip.
  */
 @Composable
 private fun LevelLoader() {
@@ -348,42 +442,53 @@ private fun LevelLoader() {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Paper.copy(alpha = 0.98f))
+                .stageBackground()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    role = Role.Button,
                 ) { show = false },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.BottomCenter) {
-                    Image(
-                        painterResource(R.drawable.khead),
-                        null,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(bottom = 118.dp)
-                            .size(118.dp),
-                    )
-                    Image(
-                        painterResource(R.drawable.ki_book_gold),
-                        null,
-                        modifier = Modifier
-                            .size(200.dp)
-                            .graphicsLayer {
-                                scaleX = scale.value
-                                scaleY = scale.value
-                            },
-                    )
+            Column(
+                Modifier.stageColumn().padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ArchPanel {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 44.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(contentAlignment = Alignment.BottomCenter) {
+                            Image(
+                                painterResource(R.drawable.clay_avatar_1),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(bottom = 80.dp)
+                                    .size(76.dp),
+                            )
+                            Image(
+                                painterResource(R.drawable.clay_book),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(112.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale.value
+                                        scaleY = scale.value
+                                    },
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(22.dp))
                 Text(
                     "در حال آماده‌سازی پکیج سطح…",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Muted,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Ink,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(3) {
                         val bob = remember { Animatable(0f) }
@@ -397,9 +502,9 @@ private fun LevelLoader() {
                         }
                         Box(
                             Modifier
-                                .size(9.dp)
+                                .size(10.dp)
                                 .graphicsLayer { translationY = bob.value }
-                                .background(Gold.copy(alpha = 0.75f), CircleShape),
+                                .background(Gold, CircleShape),
                         )
                     }
                 }

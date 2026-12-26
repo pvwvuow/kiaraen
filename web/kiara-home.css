@@ -1,0 +1,151 @@
+/* kiara home — middle mockup chosen by Mohammad (2026-12-26):
+   vivid yellow + white, clean/spacious, soft 3D clay icons (no faces,
+   approved 2026-12-26; assets web/icons/clay-*.webp),
+   Kiara mascot (brown hair, yellow hoodie) on the word-of-the-day card.
+   Overlay in stage space (390x843) over the old home screen. */
+#scr-home .scr-native { visibility: hidden; }
+#khome {
+  position: absolute; inset: 0; z-index: 5; direction: rtl;
+  background: #FFFEF9; color: #1C1A17; overflow-y: auto;
+  padding: 22px 16px 88px; box-sizing: border-box;
+  font-family: inherit;
+}
+#khome * { box-sizing: border-box; }
+#khome .kh-top { display: flex; align-items: center; justify-content: space-between; }
+#khome .kh-brand { display: flex; align-items: center; gap: 9px; }
+#khome .kh-brand .tile {
+  width: 36px; height: 36px; border-radius: 12px; background: #FFF3D6;
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+#khome .clay { display: block; object-fit: contain; pointer-events: none; }
+#khome .kh-brand .tile .clay { width: 30px; height: 30px; }
+#khome .kh-brand b { font-size: 19px; font-weight: 800; line-height: 1.05; display: block; }
+#khome .kh-brand small { font-size: 11px; color: #6E675A; font-weight: 600; }
+#khome .kh-top-left { display: flex; align-items: center; gap: 8px; direction: ltr; }
+#khome .kh-bell {
+  width: 40px; height: 40px; border-radius: 50%; background: #FFF;
+  border: 1px solid #F0EAD8; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; padding: 0;
+}
+#khome .kh-bell .clay { width: 25px; height: 25px; }
+#khome .kh-streak {
+  display: flex; align-items: center; gap: 5px; background: #FFF3D6;
+  border: none; border-radius: 999px; padding: 8px 12px; min-height: 40px; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 800; color: #1C1A17;
+}
+#khome .kh-streak .clay { width: 21px; height: 21px; margin: -4px 0; }
+#khome .kh-head { display: flex; align-items: flex-end; justify-content: space-between; margin: 12px 2px 9px; }
+#khome .kh-head h1 { font-size: 22px; font-weight: 800; margin: 0; line-height: 1.15; }
+#khome .kh-head p { margin: 3px 0 0; font-size: 12px; color: #6E675A; font-weight: 600; }
+#khome .kh-date {
+  display: flex; align-items: center; gap: 6px; background: #FFF3D6; color: #664D00;
+  border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 800; flex: none;
+}
+#khome .kh-date .clay { width: 21px; height: 21px; margin: -4px 0; }
+#khome .kh-wotd {
+  position: relative; background: #FECE01; border-radius: 22px;
+  padding: 14px 17px 13px; min-height: 168px; overflow: hidden; cursor: pointer;
+}
+#khome .kh-wotd::before {
+  content: ""; position: absolute; width: 210px; height: 210px; border-radius: 50%;
+  background: rgba(255,255,255,.20); top: -110px; inset-inline-end: -60px;
+}
+#khome .kh-wotd .lbl { font-size: 11px; font-weight: 800; letter-spacing: 1.6px; color: #664D00; direction: ltr; text-align: left; position: relative; }
+#khome .kh-wotd .word-row { display: flex; align-items: center; gap: 10px; direction: ltr; position: relative; margin-top: 2px; }
+#khome .kh-wotd .word { font-size: 31px; font-weight: 800; color: #1C1A17; line-height: 1.15; }
+#khome .kh-say {
+  width: 40px; height: 40px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,.45);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none;
+}
+#khome .kh-say .clay { width: 30px; height: 30px; }
+#khome .kh-wotd .mean { font-size: 15px; font-weight: 700; color: #4A3706; margin-top: 2px; position: relative; }
+#khome .kh-ex-pill {
+  display: inline-flex; align-items: center; gap: 6px; background: #FFF; color: #1C1A17;
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; margin-top: 8px; min-height: 32px; position: relative;
+}
+#khome .kh-ex-pill .clay { width: 19px; height: 19px; margin: -4px 0; }
+#khome .kh-bubble {
+  position: relative; z-index: 2; background: #FFF; border-radius: 14px;
+  padding: 8px 12px; margin-top: 9px; width: 66%;
+  box-shadow: 0 6px 16px rgba(160,110,0,.14);
+}
+#khome .kh-bubble .en { direction: ltr; text-align: left; font-size: 14px; font-weight: 700; line-height: 1.4; }
+#khome .kh-bubble .en u { text-decoration-color: #FECE01; text-decoration-thickness: 3px; text-underline-offset: 3px; }
+#khome .kh-bubble .fa { font-size: 12px; color: #6E675A; margin-top: 4px; font-weight: 600; }
+#khome .kh-mascot {
+  position: absolute; bottom: 0; left: 2px; height: 104px; width: auto;
+  pointer-events: none; z-index: 1;
+}
+#khome .kh-cards { display: flex; gap: 10px; margin-top: 10px; }
+#khome .kh-card {
+  flex: 1; background: #FFF; border: 1px solid #F3EEDF; border-radius: 18px;
+  padding: 11px 14px 11px; cursor: pointer; position: relative;
+  box-shadow: 0 8px 20px rgba(120,105,70,.07);
+}
+#khome .kh-card .ic {
+  width: 40px; height: 40px; display: flex; align-items: center;
+  justify-content: center; margin: -2px 0 2px -4px;
+}
+#khome .kh-card .ic .clay { width: 40px; height: 40px; }
+#khome .kh-card b { font-size: 15px; font-weight: 800; display: block; }
+#khome .kh-card span { font-size: 11.5px; color: #6E675A; font-weight: 600; display: block; margin-top: 3px; }
+#khome .kh-card .chev { position: absolute; bottom: 13px; left: 13px; color: #D8CFAF; }
+#khome .kh-card .chev svg { width: 15px; height: 15px; display: block; }
+#khome .kh-bar { height: 6px; border-radius: 99px; background: #F1EAD6; margin-top: 10px; overflow: hidden; }
+#khome .kh-bar i { display: block; height: 100%; border-radius: 99px; background: #FECE01; width: 0; transition: width .4s ease; }
+#khome .kh-sec { display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 8px; }
+#khome .kh-sec h2 { font-size: 16.5px; font-weight: 800; margin: 0; }
+#khome .kh-sec a { font-size: 12.5px; font-weight: 800; color: #96690A; cursor: pointer; padding: 12px 4px; margin: -12px -4px; }
+#khome .kh-row {
+  display: flex; align-items: center; gap: 13px; background: #FFF;
+  border: 1px solid #F3EEDF; border-radius: 18px; padding: 10px 14px;
+  margin-bottom: 8px; cursor: pointer; box-shadow: 0 8px 20px rgba(120,105,70,.07);
+}
+#khome .kh-row .tile {
+  width: 42px; height: 42px; flex: none; margin-inline-start: -4px;
+  display: flex; align-items: center; justify-content: center;
+}
+#khome .kh-row .tile .clay { width: 42px; height: 42px; }
+#khome .kh-row .meta { flex: 1; min-width: 0; }
+#khome .kh-row .meta b { font-size: 14.5px; font-weight: 800; display: block; }
+#khome .kh-row .meta span { font-size: 11.5px; color: #6E675A; font-weight: 600; }
+#khome .kh-row .pct { font-size: 12px; font-weight: 800; color: #6E675A; flex: none; }
+#khome .kh-row .chev { color: #D8CFAF; flex: none; }
+#khome .kh-row .chev svg { width: 16px; height: 16px; display: block; }
+
+/* clay bottom nav: full colour when active, muted clay when not */
+.nav { background: #FFF !important; box-shadow: 0 14px 34px rgba(120,105,70,.14) !important; }
+.nitem .ni, .nitem .nic { display: none !important; }
+.nitem { color: #6E675A; justify-content: center !important; gap: 6px !important; }
+.nitem .kclay { display: flex; padding: 6px 24px; border-radius: 999px; }
+.nitem .kclay .clay { width: 96px; height: 96px; object-fit: contain;
+  filter: saturate(.5) opacity(.8); }
+.nitem span { color: #6E675A !important; font-size: 26px !important; }
+.nitem.active { color: #96690A; }
+.nitem.active span { color: #96690A !important; }
+.nitem.active .kclay { background: #FFF3D6; }
+.nitem.active .kclay .clay { filter: none; }
+.nitem:focus-visible { outline: 3px solid #96690A; outline-offset: -3px; border-radius: 24px; }
+
+/* dark */
+html.kdark #khome { background: #161411; color: #F5EFE2; }
+html.kdark #khome .kh-brand small, html.kdark #khome .kh-head p,
+html.kdark #khome .kh-card span, html.kdark #khome .kh-row .meta span { color: #B4AB98; }
+html.kdark #khome .kh-bell, html.kdark #khome .kh-card, html.kdark #khome .kh-row {
+  background: #232019; border-color: #35301F;
+}
+html.kdark #khome .kh-streak, html.kdark #khome .kh-date { background: #33290E; color: #FFD34D; }
+html.kdark #khome .kh-bar { background: #35301F; }
+html.kdark #khome .kh-brand .tile { background: #33290E; }
+html.kdark .nav { background: #232019 !important; }
+html.kdark .nitem span { color: #B4AB98 !important; }
+html.kdark .nitem.active span { color: #FFC400 !important; }
+html.kdark .nitem.active .kclay { background: #33290E; }
+#khome .kh-bubble .en { color: #1C1A17; }
+#khome .kh-bubble .fa { color: #6E675A; }
+#khome .kh-wotd .mean { color: #4A3706; }
+#khome .kh-ex-pill { color: #1C1A17; }
+
+html.kdark #khome .kh-sec a { color: #FFD34D; }
+html.kdark #khome .kh-row .pct { color: #B4AB98; }

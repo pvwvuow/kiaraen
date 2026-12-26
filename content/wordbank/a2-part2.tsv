@@ -6,10 +6,9 @@ tablet|n|تبلت
 smartphone|n|گوشی هوشمند
 screen|n|صفحه‌نمایش
 keyboard|n|کیبورد
-mouse|n|ماوس
 printer|n|چاپگر
 scanner|n|اسکنر
-camera tech|n|وبکم
+webcam|n|وبکم
 headphones|n|هدفون
 charger|n|شارژر
 cable|n|کابل
@@ -26,7 +25,7 @@ wifi|n|وای‌فای
 password|n|رمز عبور
 username|n|نام کاربری
 account|n|حساب کاربری
-email tech|n|ایمیل
+email|n|ایمیل
 online|adj|آنلاین
 offline|adj|آفلاین
 download|v|دانلود کردن
@@ -40,14 +39,14 @@ log in|v|وارد شدن
 log out|v|خارج شدن
 sign up|v|ثبت‌نام کردن
 browse|v|مرور کردن
-search online|v|جست‌وجو کردن
+search online|v|آنلاین جست‌وجو کردن
 click|v|کلیک کردن
 type|v|تایپ کردن
 save|v|ذخیره کردن
 delete|v|حذف کردن
-copy paste|v|کپی کردن
+copy and paste|v|کپی و جای‌گذاری کردن
 attach|v|پیوست کردن
-send email|v|ارسال کردن
+send an email|v|ایمیل فرستادن
 message|v|پیام دادن
 chat|v|چت کردن
 video call|n|تماس تصویری
@@ -56,7 +55,7 @@ follower|n|دنبال‌کننده
 post|n|پست
 comment|n|نظر
 like|n|لایک
-share post|v|هم‌رسانی کردن
+share a post|v|پست را هم‌رسانی کردن
 notification|n|اعلان
 virus|n|ویروس
 hacker|n|هکر
@@ -66,11 +65,11 @@ file|n|پرونده
 folder|n|پوشه
 digital|adj|دیجیتال
 #shopping|خرید و پول|a-coin|7,16
-mall shopping|n|مرکز خرید
+shopping mall|n|مرکز خرید
 department store|n|فروشگاه زنجیره‌ای
 grocery store|n|خواروبارفروشی
 bakery|n|نانوایی
-butcher|n|قصابی
+butcher|n|قصاب؛ قصابی
 bookstore|n|کتاب‌فروشی
 toy store|n|فروشگاه اسباب‌بازی
 clothing store|n|فروشگاه لباس
@@ -81,7 +80,7 @@ cashier|n|صندوقدار
 shopping list|n|لیست خرید
 bargain|n|چانه‌زنی
 refund|n|بازپرداخت
-exchange item|v|تعویض کردن
+exchange an item|v|کالا را تعویض کردن
 warranty|n|ضمانت‌نامه
 quality|n|کیفیت
 quantity|n|مقدار
@@ -100,7 +99,6 @@ debt|n|بدهی
 loan|n|وام
 installment|n|اقساط
 price tag|n|برچسب قیمت
-expensive item|adj|گران‌قیمت
 affordable|adj|به‌صرفه
 wholesale|n|عمده‌فروشی
 retail|n|خرده‌فروشی
@@ -111,33 +109,32 @@ coupon|n|کوپن
 reward points|n|امتیاز هدیه
 loyalty card|n|کارت باشگاه مشتریان
 gift card|n|کارت هدیه
-wrap gift|v|کادوپیچ کردن
+wrap a gift|v|کادو پیچیدن
 purchase|v|خریداری کردن
-compare prices|v|مقایسه قیمت کردن
+compare prices|v|قیمت‌ها را مقایسه کردن
 pay cash|v|نقد پرداخت کردن
 pay by card|v|کارت کشیدن
 #health|سلامت و بهداشت|g-heart|8
 health|n|سلامت
-fitness health|n|تناسب اندام
 nutrition|n|تغذیه
 diet|n|رژیم غذایی
 vitamin|n|ویتامین
 protein|n|پروتئین
 calorie|n|کالری
 mental health|n|سلامت روان
-well-being|n|احساس خوب
+well-being|n|بهزیستی؛ سلامت کلی
 lifestyle|n|سبک زندگی
 checkup|n|چکاپ
 blood pressure|n|فشار خون
 blood test|n|آزمایش خون
-x-ray|n|رادیولوژی
+x-ray|n|اشعهٔ ایکس
 surgery|n|جراحی
 operation|n|عمل جراحی
 ambulance|n|آمبولانس
 emergency room|n|اورژانس بیمارستان
 first aid|n|کمک‌های اولیه
 ointment|n|پماد
-syrup|n|شربت دارویی
+syrup|n|شیره؛ شربت
 prescription|n|نسخه پزشک
 symptom|n|علامت بیماری
 diagnosis|n|تشخیص
@@ -149,7 +146,6 @@ pandemic|n|همه‌گیری
 contagious|adj|مسری
 chronic|adj|مزمن
 severe|adj|شدید
-mild illness|adj|خفیف
 nausea|n|حالت تهوع
 dizziness|n|سرگیجه
 fatigue|n|خستگی مفرط
@@ -161,13 +157,13 @@ asthma|n|آسم
 heartbeat|n|ضربان قلب
 immune system|n|سیستم ایمنی
 balanced diet|n|رژیم متعادل
-junk food|n|فست‌فود
+junk food|n|غذای ناسالم
 organic|adj|ارگانیک
-smoke free|adj|بدون دخانیات
-quit smoking|v|ترک سیگار
+smoke-free|adj|بدون دخانیات
+quit smoking|v|سیگار را ترک کردن
 lose weight|v|کم کردن وزن
-gain weight|v|اضافه وزن
-stay fit|v|تناسب نگه داشتن
+gain weight|v|وزن اضافه کردن
+stay fit|v|روی فرم ماندن
 #cooking|آشپزی و خانه|a-chest|6,3
 recipe|n|دستور پخت
 ingredient|n|ماده اولیه
@@ -198,13 +194,12 @@ mash|v|کوبیدن
 grill|v|گریل کردن
 roast|v|برشته کردن
 steam|v|بخارپز کردن
-microwave verb|v|میکروویو کردن
-season food|v|چاشنی زدن
-add salt|v|نمک زدن
+microwave|v|در مایکروویو گرم کردن
+add salt|v|نمک اضافه کردن
 melt|v|ذوب کردن
 freeze|v|فریز کردن
 defrost|v|یخ‌زدایی کردن
-taste food|v|مزه کردن
+taste the food|v|غذا را چشیدن
 seasoning|n|ادویه
 herb|n|سبزی معطر
 vinegar|n|سرکه
@@ -231,7 +226,7 @@ employer|n|کارفرما
 employee|n|کارمند
 staff|n|کارکنان
 manager|n|مدیر
-director|n|مدیرعامل
+director|n|مدیر؛ کارگردان
 supervisor|n|سرپرست
 colleague|n|همکار
 intern|n|کارآموز
@@ -244,7 +239,7 @@ retirement|n|بازنشستگی
 shift|n|نوبت کاری
 overtime|n|اضافه‌کاری
 deadline|n|مهلت
-schedule work|n|برنامه کاری
+work schedule|n|برنامه کاری
 project|n|پروژه
 task|n|وظیفه
 duty|n|مسئولیت
@@ -257,20 +252,19 @@ business|n|کسب‌وکار
 startup|n|استارتاپ
 factory|n|کارخانه
 warehouse|n|انبار
-office work|n|دفتر کار
+office work|n|کار اداری
 meeting room|n|اتاق جلسه
 presentation|n|ارائه
 report|n|گزارش
 contract|n|قرارداد
-agreement|n|توافق‌نامه
+agreement|n|توافق؛ توافق‌نامه
 client|n|مشتری
 partner|n|شریک
-profit work|n|سود
 loss|n|زیان
-market work|n|بازار کار
+labor market|n|بازار کار
 advertise|v|تبلیغ کردن
 negotiate|v|مذاکره کردن
 hire|v|استخدام کردن
 fire|v|اخراج کردن
-apply for job|v|درخواست کار دادن
+apply for a job|v|برای کار درخواست دادن
 attend meeting|v|در جلسه شرکت کردن

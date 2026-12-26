@@ -11,7 +11,6 @@ passport|n|گذرنامه
 visa|n|ویزا
 luggage|n|چمدان
 suitcase|n|چمدان بزرگ
-backpack|n|کوله سفر
 souvenir|n|یادگاری
 camera|n|دوربین
 photograph|n|عکس
@@ -30,7 +29,6 @@ flight|n|پرواز
 airline|n|شرکت هواپیمایی
 pilot|n|خلبان
 flight attendant|n|مهماندار
-gate|n|گیت
 terminal|n|ترمینال
 customs|n|گمرک
 immigration|n|مهاجرت
@@ -47,7 +45,7 @@ sightseeing|n|بازدید از جاذبه‌ها
 picnic|n|پیک‌نیک
 sunbathe|v|آفتاب گرفتن
 explore|v|کاوش کردن
-book hotel|v|رزرو کردن
+book a hotel|v|هتل رزرو کردن
 pack|v|چمدان بستن
 unpack|v|خالی کردن چمدان
 board|v|سوار هواپیما شدن
@@ -64,7 +62,7 @@ currency|n|واحد پول
 travel insurance|n|بیمه سفر
 emergency|n|اورژانس
 embassy|n|سفارت
-abroad trip|n|سفر خارجی
+overseas trip|n|سفر خارجی
 road trip|n|سفر جاده‌ای
 cruise|n|کروز دریایی
 luggage tag|n|برچسب چمدان
@@ -77,17 +75,16 @@ landscape|n|چشم‌انداز
 amazing|adj|شگفت‌انگیز
 memorable|adj|به‌یادماندنی
 unforgettable|adj|فراموش‌نشدنی
-comfortable trip|adj|راحت
 exotic|adj|غریب و زیبا
 #weather|آب‌وهوا و فصل‌ها|a-clock|13
 weather|n|آب‌وهوا
 temperature|n|دما
 degree|n|درجه
-forecast|n|پیش‌بینی هوا
+forecast|n|پیش‌بینی
 rain|n|باران
 rainfall|n|میزان بارش
 drizzle|n|نم‌نم باران
-shower rain|n|رگبار
+rain shower|n|رگبار
 downpour|n|بارش شدید
 thunder|n|رعد
 lightning|n|برق
@@ -112,7 +109,6 @@ windy|adj|بادی
 foggy|adj|مه‌آلود
 icy|adj|یخ‌زده
 humid|adj|مرطوب
-dry weather|adj|خشک
 mild|adj|معتدل
 freezing|adj|بسیار سرد
 boiling|adj|بسیار گرم
@@ -145,7 +141,6 @@ skiing|n|اسکی
 skating|n|اسکیت
 gym|n|باشگاه
 fitness|n|تناسب اندام
-exercise|n|ورزش کردن
 workout|n|تمرین بدنی
 stretching|n|حرکات کششی
 warm-up|n|گرم کردن
@@ -165,7 +160,7 @@ score|n|امتیاز
 goal|n|گل
 point|n|امتیاز
 victory|n|پیروزی
-lose game|v|باختن
+lose a game|v|بازی را باختن
 draw|n|تساوی
 referee|n|داور
 stadium|n|ورزشگاه
@@ -178,7 +173,6 @@ ball|n|توپ
 bat|n|چوب بیسبال
 racket|n|راکت
 helmet|n|کلاه‌خود
-uniform|n|لباس ورزشی
 fans|n|هواداران
 spectator|n|تماشاچی
 cheer|v|تشویق کردن
@@ -187,11 +181,11 @@ compete|v|رقابت کردن
 race|n|مسابقه سرعت
 high jump|n|پرش ارتفاع
 throw|n|پرتاب
-catch ball|v|گرفتن توپ
+catch a ball|v|توپ گرفتن
 kick|v|شوت کردن
 hit|v|زدن
 dribble|v|دریبل زدن
-pass ball|v|پاس دادن
+pass the ball|v|توپ را پاس دادن
 defend|v|دفاع کردن
 attack|v|حمله کردن
 stretch|v|کشش دادن
@@ -272,4 +266,3 @@ confident|adj|با اعتماد به نفس
 coward|adj|ترسو
 stubborn|adj|یک‌دنده
 easygoing|adj|بی‌قید
-cheerful person|n|آدم شاد

@@ -4,13 +4,12 @@ counterargument|n|استدلال مقابل
 concession|n|پذیرش نکته مقابل
 qualifier|n|محدودکننده ادعا
 hedging language|n|زبان احتیاطی
-nuance acad|n|تفاوت ظریف
+nuance|n|تفاوت ظریف
 discourse analysis|n|تحلیل گفتمان
 content analysis|n|تحلیل محتوا
 ethnography|n|مردم‌نگاری
 autoethnography|n|خودمردم‌نگاری
 phenomenon|n|پدیده
-correlation acad|n|همبستگی آماری
 regression|n|رگرسیون
 variance|n|واریانس
 standard deviation|n|انحراف معیار
@@ -21,8 +20,8 @@ validity check|n|آزمون روایی
 reliability test|n|آزمون پایایی
 triangulation|n|مثلث‌سازی داده
 saturation|n|اشباع داده
-coding data|n|کدگذاری داده
-theme analysis|n|تحلیل مضمون
+data coding|n|کدگذاری داده‌ها
+thematic analysis|n|تحلیل مضمون
 longitudinal|adj|درازمدت
 cross-sectional|adj|مقطعی
 randomized|adj|تصادفی‌سازی‌شده
@@ -36,7 +35,7 @@ literature gap|n|شکاف پژوهشی
 research question|n|سؤال پژوهش
 operational definition|n|تعریف عملیاتی
 conceptual framework|n|چارچوب مفهومی
-theoretical lens|n|عدسی نظری
+theoretical lens|n|چارچوب نظری
 analytical framework|n|چارچوب تحلیلی
 dissertation defense|n|دفاع از رساله
 #formal2|واژگان رسمی بیشتر|g-chart|
@@ -47,7 +46,7 @@ adhere to|v|چسبیدن به اصل
 adjacent|adj|مجاور
 adverse|adj|نامساعد
 albeit|conj|هرچند
-articulate verb|v|بیان شفاف کردن
+articulate|v|به‌روشنی بیان کردن
 circumvent|v|دور زدن قانون
 coincide with|v|مطابق بودن با
 comprise|v|در بر گرفتن
@@ -69,7 +68,7 @@ hinder|v|بازداشتن
 impede|v|کند کردن
 incur|v|تحمیل شدن هزینه
 invoke|v|استناد کردن
-mandate verb|v|الزام کردن
+mandate|v|الزام کردن؛ دستور دادن
 obviate|v|منتفی کردن نیاز
 perpetuate|v|دوام دادن
 preclude|v|مانع شدن
@@ -80,7 +79,7 @@ render|v|تبدیل کردن
 supersede|v|جانشین شدن
 waive|v|صرف‌نظر کردن حق
 #idiom2|اصطلاحات کاری|chat|5
-touch base|expr|هم‌رأی شدن کوتاه
+touch base|expr|تماس کوتاه گرفتن
 think outside the box|expr|خلاقانه فکر کردن
 on the same page|expr|هم‌نظر بودن
 get the ball rolling|expr|کار را شروع کردن
@@ -88,9 +87,9 @@ raise the stakes|expr|شرط را بالا بردن
 cut to the point|expr|مستقیم رفتن سر اصل مطلب
 back to square one|expr|برگشتن به نقطه اول
 behind the scenes|expr|در پشت صحنه
-bend the rules|expr|قوانین را خم کردن
+bend the rules|expr|قانون را کمی دور زدن
 bottom line|expr|نتیجه اصلی
-bring to the table|expr|ارزش آوردن
+bring to the table|expr|به همراه آوردن؛ ارائه دادن
 by and large|expr|در مجموع
 call the shots|expr|دستور دادن
 clear the air|expr|رفع سوءتفاهم
@@ -100,9 +99,6 @@ in the pipeline|expr|در دست انجام
 keep the ball rolling|expr|کار را جلو بردن
 light at the end of the tunnel|expr|نشانه امید
 move the needle|expr|تغییر محسوس ایجاد کردن
-on thin ice risk|expr|در موقعیت پرریسک
-raise the bar performance|expr|استاندارد را بالا بردن
-rock the boat risk|expr|آشوب ایجاد کردن
 run the numbers|expr|محاسبه دقیق کردن
 seat at the table|expr|جایگاه تصمیم‌گیری
 set the record straight|expr|اصلاح برداشت غلط
@@ -164,7 +160,6 @@ aspiration|n|آرزوی بلند
 brevity|n|اختصرار
 clarity|n|روشنی
 cognizance|n|آگاهی
-coherence abstract|n|هم‌پیوندی
 conjecture|n|حدس
 connotation|n|مفهوم ضمنی
 denotation|n|مفهوم صریح
@@ -172,11 +167,9 @@ disparity|n|نابرابری
 dissimilarity|n|ناهمگونی
 dogma|n|دوگمان
 eccentricity|n|غریبی
-eloquence abstract|n|شیرین‌زبانی
 enigma|n|معما
 epiphany|n|لحظه روشنی
 equanimity|n|آرامش خاطر
-essence abstract|n|گهر
 ethos|n|اخلاق حاکم
 facet|n|وجه
 fervor|n|شور
@@ -184,7 +177,6 @@ finesse|n|ظرافت اجرا
 fortitude|n|شجاعت در سختی
 graciousness|n|گشاده‌دستی
 innocence|n|معصومیت
-integrity abstract|n|تمامیت
 #econ2|تجارت بین‌الملل|a-coin|16,2
 free trade|n|تجارت آزاد
 protectionism|n|حمایت‌گرایی
@@ -214,7 +206,7 @@ inflation targeting|n|هدف‌گذاری تورمی
 stagflation|n|تورم‌رکود
 hyperinflation|n|ابرتورم
 deflation|n|تورم منفی
-purchasing parity|n|برابری خرید
+purchasing power parity|n|برابری قدرت خرید
 economic indicator|n|شاخص اقتصادی
 leading indicator|n|شاخص پیشرو
 lagging indicator|n|شاخص پسرو
@@ -242,14 +234,13 @@ annexation|n|الحاق
 territorial occupation|n|اشغال
 military intervention|n|مداخله نظامی
 sanctions regime|n|نظام تحریم‌ها
-trade agreement intl|n|توافق‌نامه تجاری
 arms race|n|مسابقه تسلیحاتی
 deterrence|n|بازدارندگی
 counterintelligence|n|ضدجاسوسی
 surveillance state|n|دولت نظارتی
 civic participation|n|مشارکت مدنی
 public administration|n|اداره عمومی
-policy implementation|n|اجرا سیاست
+policy implementation|n|اجرای سیاست
 regulatory framework|n|چارچوب مقرراتی
 compliance audit|n|حسابرسی انطباق
 transparency|n|شفافیت

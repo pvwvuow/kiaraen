@@ -2,12 +2,12 @@
   {
     "name": "back",
     "find": "function back(){ go(stack.pop() || 'home', false); }",
-    "replace": "function back(){ go(stack.pop() || (window.KL && KL.homeScr ? KL.homeScr() : 'home'), false); }\n  /* kiara-live: Android back button */\n  window.kiaraBack = function(){\n    var ov = document.getElementById('lvload');\n    if (ov && ov.classList.contains('on')) return true;\n    if (window.KL && KL.onBack && KL.onBack()) return true;\n    var cur = document.querySelector('.scr.on');\n    var id = cur ? cur.id.replace('scr-', '') : 'home';\n    /* auth screens: back leaves the app until the user signs in or goes guest */\n    if ((id === 'login' || id === 'signup') && window.KL && KL.canLeave && !KL.canLeave()) return false;\n    if (['home', 'words', 'progress', 'profile'].indexOf(id) >= 0){\n      if (id === 'home') return false;\n      stack.length = 0;\n      go((window.KL && KL.homeScr ? KL.homeScr() : 'home'), false);\n      return true;\n    }\n    back();\n    return true;\n  };"
+    "replace": "function back(){ go(stack.pop() || (window.KL && KL.homeScr ? KL.homeScr() : 'home'), false); }\n  /* kiara-live: Android back button */\n  window.kiaraBack = function(){\n    /* privacy/delete sheet first: back closes it, never navigates under it */\n    if (window.__kiaraCloseSheet && window.__kiaraCloseSheet()) return true;\n    var ov = document.getElementById('lvload');\n    if (ov && ov.classList.contains('on')) return true;\n    if (window.KL && KL.onBack && KL.onBack()) return true;\n    var cur = document.querySelector('.scr.on');\n    var id = cur ? cur.id.replace('scr-', '') : 'home';\n    /* auth screens: back leaves the app until the user signs in or goes guest */\n    if ((id === 'login' || id === 'signup' || id === 'forgot') && window.KL && KL.canLeave && !KL.canLeave()) return false;\n    if (id === 'reset' && window.KiaraAuth && KiaraAuth.recoveryPending && KiaraAuth.recoveryPending()) return true;\n    if (['home', 'words', 'progress', 'profile'].indexOf(id) >= 0){\n      if (id === 'home') return false;\n      stack.length = 0;\n      go((window.KL && KL.homeScr ? KL.homeScr() : 'home'), false);\n      return true;\n    }\n    back();\n    return true;\n  };"
   },
   {
     "name": "go-before",
     "find": "function go(scr, push){",
-    "replace": "function go(scr, push){\n    if (window.KL && KL.beforeGo){ var _kr = KL.beforeGo(scr, push); if (_kr === false) return; if (_kr) scr = _kr; }"
+    "replace": "function go(scr, push){\n    if (push === 'hash' && scr === 'quiz'){ qgen++; qpend = null; }\n    if (window.KL && KL.beforeGo){ var _kr = KL.beforeGo(scr, push); if (_kr === false) return; if (_kr) scr = _kr; }"
   },
   {
     "name": "go-after",
@@ -52,7 +52,7 @@
   {
     "name": "quiz-pool",
     "find": "QS = (words && words.length >= 4) ? buildQuiz(words, 5) : QSBASE;",
-    "replace": "if ((!words || words.length < 4) && window.KL && KL.quizPool) words = KL.quizPool();\n    QS = (words && words.length >= 4) ? buildQuiz(words, (window.KL && KL.quizSize) ? KL.quizSize(words) : 5) : QSBASE;"
+    "replace": "if (words && words.length && words.length < 4){ if (window.KL && KL.toast) KL.toast('برای آزمون حداقل ۴ واژه لازم است'); return; }\n    if (!words && window.KL && KL.quizPool) words = KL.quizPool();\n    /* no demo fallback: a pool that cannot build 4-option questions\n       (duplicate/empty meanings, e.g. invented saved words) must not\n       become the prototype QSBASE quiz or a 1-option guaranteed pass */\n    QS = (words && words.length >= 4) ? buildQuiz(words, (window.KL && KL.quizSize) ? KL.quizSize(words) : 5) : [];\n    if (!QS.length){ if (window.KL && KL.toast) KL.toast('برای آزمون حداقل ۴ واژه با معنی متفاوت لازم است'); return; }"
   },
   {
     "name": "topic-bookmark",
@@ -82,11 +82,57 @@
   {
     "name": "screens-auth",
     "find": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level']",
-    "replace": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level','login','signup']"
+    "replace": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level','login','signup','forgot','reset']"
   },
   {
     "name": "quiz-override",
     "find": "function startQuiz(words, title){",
-    "replace": "function startQuiz(words, title){\n    /* kiara-live: a mistakes-review quiz brings its own prepared questions */\n    if (window.KL && KL.quizOverride){ var _kq = KL.quizOverride(words, title);\n      if (_kq && _kq.length){\n        QS = _kq;\n        document.querySelector('#scr-quiz .shead b').textContent = title || 'آزمون سریع';\n        qi = 0; qok = 0; qheart = 3; qcoin = 12;\n        document.getElementById('q-done').classList.remove('on');\n        document.querySelector('#scr-quiz .qcard').style.display = 'flex';\n        document.getElementById('q-opts').style.display = 'flex';\n        document.querySelector('#scr-quiz .qmeta').style.display = 'flex';\n        renderQ(); go('quiz'); return;\n      } }"
+    "replace": "function startQuiz(words, title){\n    /* kiara-live: a mistakes-review quiz brings its own prepared questions */\n    if (window.KL && KL.quizOverride){ var _kq = KL.quizOverride(words, title);\n      if (_kq && _kq.length){\n        QS = _kq;\n        document.querySelector('#scr-quiz .shead b').textContent = title || 'آزمون سریع';\n        qi = 0; qok = 0; qheart = 3; qcoin = 0;\n        document.getElementById('q-done').classList.remove('on');\n        document.querySelector('#scr-quiz .qcard').style.display = 'flex';\n        document.getElementById('q-opts').style.display = 'flex';\n        document.querySelector('#scr-quiz .qmeta').style.display = 'flex';\n        renderQ(); go('quiz'); return;\n      } }"
+  },
+  {
+    "name": "typo-zaban-amuz",
+    "find": "زیبان‌آموز",
+    "replace": "زبان‌آموز",
+    "all": true
+  },
+  {
+    "name": "quiz-option-escape",
+    "find": "b.innerHTML = '<span>' + o[0] + '</span>' +",
+    "replace": "b.innerHTML = '<span></span>' +"
+  },
+  {
+    "name": "quiz-option-text",
+    "find": "b.addEventListener('click', function(){ answer(b, !!o[1]); });",
+    "replace": "b.firstChild.textContent = o[0];\n      b.addEventListener('click', function(){ answer(b, !!o[1]); });"
+  },
+  {
+    "name": "topic-row-escape",
+    "find": "        row.innerHTML = '<span class=\"tw\"><b>' + w[0] + '</b><span>' + w[1] + '</span></span>' +\n          (multi ? '<i class=\"tbchip\">' + b + '</i>' : '') +\n          '<button class=\"tsb\" data-say=\"' + w[0] + '\" aria-label=\"تلفظ\"><img src=\"' + SAYIC + '\" alt=\"\" draggable=\"false\"></button>' +",
+    "replace": "        /* manual/synced words are user text: escape before innerHTML\n           (stored XSS via «apple = <img onerror>» in saved/search lists) */\n        row.innerHTML = '<span class=\"tw\"><b>' + String(w[0]).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;') + '</b><span>' + String(w[1]).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;') + '</span></span>' +\n          (multi ? '<i class=\"tbchip\">' + b + '</i>' : '') +\n          '<button class=\"tsb\" data-say=\"' + String(w[0]).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;') + '\" aria-label=\"تلفظ\"><img src=\"' + SAYIC + '\" alt=\"\" draggable=\"false\"></button>' +"
+  },
+  {
+    "name": "topic-no-demo",
+    "find": "var set = words || wordsOfCollection(title) || DEMOSET;",
+    "replace": "var set = words || wordsOfCollection(title);\n    /* unknown/empty collection: honest toast, never the prototype\n       DEMOSET presented as that collection's words */\n    if (!set || !set.length){ toast('این مجموعه واژه‌ای ندارد'); return; }"
+  },
+  {
+    "name": "quiz-no-degenerate",
+    "find": "return out.length ? out : QSBASE;",
+    "replace": "return out.filter(function(q){ return q.opts.length >= 4; });"
+  },
+  {
+    "name": "quiz-no-demo-init",
+    "find": "var QS = QSBASE;",
+    "replace": "var QS = []; /* no demo quiz session exists before startQuiz */"
+  },
+  {
+    "name": "quiz-render-empty-guard",
+    "find": "var q = QS[qi];",
+    "replace": "var q = QS[qi];\n    if (!q) return;"
+  },
+  {
+    "name": "quiz-word-no-demo",
+    "find": "<b id=\"q-word\">airport</b>",
+    "replace": "<b id=\"q-word\"></b>"
   }
 ]

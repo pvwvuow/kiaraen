@@ -1,7 +1,9 @@
 package com.kiaraen.app
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,6 +22,7 @@ import com.kiaraen.app.core.AppContainer
 import com.kiaraen.app.ui.AppRoot
 import com.kiaraen.app.ui.theme.KiaraTheme
 import com.kiaraen.app.web.KiaraWebHost
+import io.github.jan.supabase.gotrue.handleDeeplinks
 
 class MainActivity : ComponentActivity() {
 
@@ -27,6 +30,15 @@ class MainActivity : ComponentActivity() {
 
     /** Non-null when the approved design (web/kiara-app.html) is the UI. */
     private var web: KiaraWebHost? = null
+
+    /**
+     * The auth deeplink already dispatched by this activity instance chain.
+     * A recreate (config change, renderer death) re-delivers the original
+     * intent; without this mark the one-time OAuth code would be exchanged
+     * a second time and the page would toast "link expired" over a session
+     * that actually signed in. Restored from saved state in onCreate.
+     */
+    private var handledAuthUri: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val useWeb = KiaraWebHost.isAvailable(this)
@@ -51,21 +63,40 @@ class MainActivity : ComponentActivity() {
                 )
             }
         } else {
-            enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            )
+            // Native fallback follows the system theme (KiaraTheme): dark
+            // phones need light status/nav icons on the dark paper.
+            val night = resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            if (night) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                    navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                )
+            } else {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                )
+            }
         }
         super.onCreate(savedInstanceState)
+        handledAuthUri = savedInstanceState?.getString(KEY_HANDLED_AUTH)
+        // Warm speech for both UIs: the native fallback's first «بلندگو»
+        // tap used to land on a cold engine and say nothing.
+        com.kiaraen.app.core.TtsPlayer.warmUp(applicationContext)
 
         if (useWeb) {
             val host = KiaraWebHost(this)
-            if (host.attach(savedInstanceState)) {
+            if (host.attach(savedInstanceState, dark)) {
                 // the design is a portrait phone screen
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 web = host
+                handleAuthIntent(intent)
                 return
             }
         }
+        handleAuthIntent(intent)
 
         setContent {
             // Persian-first UI → right-to-left everywhere
@@ -87,8 +118,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    /**
+     * Auth deeplinks (kiaraen://auth…):
+     *  - /callback → the web UI's own PKCE flow (window.KiaraAuth)
+     *  - bare host → native supabase-kt OAuth (fallback Compose UI)
+     * Anything else is ignored; only one-time codes arrive here.
+     */
+    private fun handleAuthIntent(intent: Intent?) {
+        val uri: Uri = intent?.data ?: return
+        if (uri.scheme != "kiaraen" || uri.host != "auth") return
+        if (uri.toString() == handledAuthUri) return
+        handledAuthUri = uri.toString()
+        val host = web
+        val path = uri.path.orEmpty().trimEnd('/')
+        if (path == "/callback") {
+            // The web PKCE code belongs to the page alone. With no web host
+            // (WebView unavailable) it must NOT fall through to the native
+            // client, which would consume the one-time code against the
+            // wrong verifier.
+            host?.handleAuthCallback(uri)
+        } else if (path.isEmpty() &&
+            com.kiaraen.app.data.remote.SupabaseProvider.isConfigured
+        ) {
+            runCatching {
+                com.kiaraen.app.data.remote.SupabaseProvider.client
+                    .handleDeeplinks(intent)
+            }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(KEY_HANDLED_AUTH, handledAuthUri)
         web?.saveState(outState)
+    }
+
+    private companion object {
+        const val KEY_HANDLED_AUTH = "kiara.handledAuth"
     }
 }

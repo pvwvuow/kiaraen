@@ -8,6 +8,7 @@ import com.kiaraen.app.data.local.ContentDao
 import com.kiaraen.app.data.local.ContentMetaEntity
 import com.kiaraen.app.data.local.KiaraDatabase
 import com.kiaraen.app.data.local.LevelEntity
+import com.kiaraen.app.data.local.normalizeSearchQuery
 import com.kiaraen.app.data.local.WordEntity
 import com.kiaraen.app.data.remote.ContentRemoteDataSource
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,10 @@ class ContentRepository(
     /* ── bootstrapping ─────────────────────────────────────────────────────── */
 
     suspend fun bootstrapIfEmpty() = withContext(Dispatchers.IO) {
-        if ((dao.contentVersion() ?: 0) == 0 || dao.wordCount() == 0) {
+        // Pack v2 = unified bot-book curriculum (docs/11). Existing installs
+        // on the v1 CEFR pack must upgrade too, with progress remapped by
+        // lemma inside installPackText — not only fresh installs.
+        if ((dao.contentVersion() ?: 0) < BUNDLED_VERSION || dao.wordCount() == 0) {
             installPackText(readBundledPack(), source = "bundled")
         }
     }
@@ -43,20 +47,48 @@ class ContentRepository(
         context.assets.open(BUNDLED_ASSET).bufferedReader().use { it.readText() }
 
     suspend fun refreshIfAvailable(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val meta = remote.activePackMeta() ?: return@runCatching
+        try {
+            val meta = remote.activePackMeta()
             val local = dao.contentVersion() ?: 0
-            if (meta.version > local) {
-                installPackText(remote.downloadPack(meta.storagePath), source = "remote")
+            if (meta != null && meta.version > local) {
+                installPackText(
+                    remote.downloadPack(meta.storagePath),
+                    source = "remote",
+                    requireNewerThan = local,
+                )
             }
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // a stopped sync worker is not a content failure
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
-    private suspend fun installPackText(text: String, source: String) {
+    private suspend fun installPackText(
+        text: String,
+        source: String,
+        requireNewerThan: Int? = null,
+    ) {
         val parsed = PackTextParser.parse(text)
+        /* Meta row can claim a newer version than the pack actually carries
+           (bad publish): installing it would re-run the remap on EVERY sync
+           and never advance contentVersion. Skip honestly instead. */
+        if (requireNewerThan != null && parsed.version <= requireNewerThan) return
+        validatePack(parsed)
+        // Old wordId -> new wordId for the same normalized lemma. Book words
+        // come first in pack v2, so a lemma that is in the book maps onto
+        // its book entry (its lesson), never onto a supplementary copy.
+        val newIdByLemma = HashMap<String, Long>()
+        parsed.words.forEachIndexed { wi, w ->
+            newIdByLemma.putIfAbsent(w.word.trim().lowercase(), wi + 1L)
+        }
+        val remap = dao.allWordsOnce().mapNotNull { old ->
+            newIdByLemma[old.word.trim().lowercase()]?.let { old.id to it }
+        }.toMap()
         // Content mirror uses EXPLICIT ids derived from pack indexes → installs
         // are deterministic and idempotent (links stay valid across refreshes).
-        dao.installPack(
+        dao.installPackRemapping(
             levels = parsed.levels.map { LevelEntity(it.id, it.title, it.sort) },
             categories = parsed.categories.mapIndexed { i, it ->
                 CategoryEntity(id = i + 1L, levelId = it.levelId, key = it.key, title = it.title, icon = it.icon, sort = it.sort)
@@ -80,7 +112,39 @@ class ContentRepository(
                 id = 1, version = parsed.version, wordCount = parsed.words.size,
                 syncedAt = System.currentTimeMillis(),
             ),
+            remap = remap,
         )
+    }
+
+    /**
+     * A malformed remote pack must be rejected whole, keeping the working
+     * local pack: duplicate (word,pos) rows hit the unique index and
+     * REPLACE silently deleted the earlier word (a 20-word lesson became
+     * 19 and its tick could never complete), duplicate category keys made
+     * categoryByKey pick an arbitrary unit, duplicate collection slugs
+     * deleted the earlier collection, and out-of-range link indexes left
+     * phantom collection members. Blank meanings strand a lesson word
+     * (filtered from cards, still counted in the tick total).
+     */
+    private fun validatePack(parsed: PackTextParser.Parsed) {
+        require(parsed.levels.isNotEmpty() && parsed.categories.isNotEmpty() &&
+            parsed.words.isNotEmpty()) { "pack-empty" }
+        require(parsed.levels.map { it.id }.distinct().size == parsed.levels.size) { "pack-dup-level" }
+        require(parsed.categories.map { it.key }.distinct().size == parsed.categories.size) { "pack-dup-category" }
+        require(parsed.collections.map { it.slug }.distinct().size == parsed.collections.size) { "pack-dup-collection" }
+        val levelIds = parsed.levels.map { it.id }.toSet()
+        require(parsed.categories.all { it.levelId in levelIds }) { "pack-bad-category-level" }
+        require(parsed.words.all {
+            it.word.isNotBlank() && it.meaningFa.isNotBlank() &&
+                it.categoryIndex in parsed.categories.indices
+        }) { "pack-bad-word" }
+        require(parsed.words.map { it.word.trim().lowercase() to it.pos }
+            .distinct().size == parsed.words.size) { "pack-dup-word" }
+        require(parsed.links.all {
+            it.collectionIndex in parsed.collections.indices &&
+                it.wordIndex in parsed.words.indices
+        }) { "pack-bad-link" }
+        require(parsed.links.distinct().size == parsed.links.size) { "pack-dup-link" }
     }
 
     /* ── read APIs (all served from Room — zero network on every open) ────── */
@@ -89,7 +153,7 @@ class ContentRepository(
     fun categoriesOf(levelId: String) = dao.categoriesOf(levelId)
     fun wordsOf(categoryId: Long) = dao.wordsOf(categoryId)
     fun wordCountOf(levelId: String) = dao.wordCountOf(levelId)
-    fun searchWords(q: String) = dao.searchWords(q)
+    fun searchWords(q: String) = dao.searchWords(normalizeSearchQuery(q))
     fun collections() = dao.collections()
     fun collectionSize(id: Long) = dao.collectionSize(id)
 
@@ -99,6 +163,9 @@ class ContentRepository(
 
     companion object {
         const val BUNDLED_ASSET = "content/bootstrap-pack-v1.json"
+
+        /** Must match the bundled pack's own "v" (scripts/build_curriculum.py). */
+        const val BUNDLED_VERSION = 2
     }
 }
 
@@ -148,7 +215,9 @@ private object PackTextParser {
                 pos = a[1].jsonPrimitive.content.takeIf { it.isNotBlank() },
                 meaningFa = a[2].jsonPrimitive.content,
                 categoryIndex = catIdx,
-                difficulty = (lvlIdx[cats[catIdx].levelId] ?: 2) + 1,
+                // getOrNull: an out-of-range index is validatePack's job to
+                // reject cleanly, not a parser crash mid-install
+                difficulty = (cats.getOrNull(catIdx)?.let { lvlIdx[it.levelId] } ?: 2) + 1,
             )
         }
         val links = mutableListOf<ContentRemoteDataSource.PLink>()

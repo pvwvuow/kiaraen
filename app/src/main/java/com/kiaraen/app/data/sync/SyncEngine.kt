@@ -35,6 +35,19 @@ class SyncEngine(
 ) {
     private val dao = db.progressDao()
 
+    /** Account a sync pass would run as right now (null = guest/unconfigured). */
+    suspend fun currentSyncUserId(): String? =
+        if (!SupabaseProvider.isConfigured) null else auth.restoreSession()
+
+    /** Rows still waiting to push for [userId] — writes that landed while a
+        sync pass was already running (its push queries already passed). */
+    suspend fun hasPendingSync(userId: String?): Boolean {
+        if (userId == null) return false
+        return dao.pendingReviewLogs(userId, 1).isNotEmpty() ||
+            dao.pendingQuizAttempts(userId, 1).isNotEmpty() ||
+            dao.pendingProgress(userId, 1).isNotEmpty()
+    }
+
     suspend fun syncAll(pullOnStart: Boolean = false): Boolean {
         // Key-less build (guest/offline): nothing to sync, and touching the
         // client would only produce DNS noise — exit cleanly instead.
@@ -57,6 +70,7 @@ class SyncEngine(
             ok = runStep("pull") {
                 val pulled = remote.pullProgress(userId)
                 progressRepo.mergePulledProgress(userId, pulled)
+                progressRepo.mergePulledLessonAttempts(userId, remote.pullLessonAttempts(userId))
                 progressRepo.mergePulledStats(userId, remote.pullStats(userId))
             } && ok
         }
@@ -69,7 +83,7 @@ class SyncEngine(
     private suspend fun pushReviewLogs(userId: String): Boolean {
         var allSynced = true
         while (true) {
-            val batch: List<ReviewLogEntity> = dao.pendingReviewLogs(PUSH_BATCH)
+            val batch: List<ReviewLogEntity> = dao.pendingReviewLogs(userId, PUSH_BATCH)
             if (batch.isEmpty()) break
             val ok = runStep("review_log[${batch.size}]") {
                 remote.pushReviewLogs(
@@ -82,7 +96,7 @@ class SyncEngine(
                         )
                     },
                 )
-                dao.markReviewLogsSynced(batch.map { it.id })
+                dao.markReviewLogsSynced(userId, batch.map { it.id })
             }
             if (!ok) { allSynced = false; break }
             if (batch.size < PUSH_BATCH) break
@@ -93,7 +107,7 @@ class SyncEngine(
     private suspend fun pushQuizAttempts(userId: String): Boolean {
         var allSynced = true
         while (true) {
-            val batch: List<QuizAttemptEntity> = dao.pendingQuizAttempts(PUSH_BATCH)
+            val batch: List<QuizAttemptEntity> = dao.pendingQuizAttempts(userId, PUSH_BATCH)
             if (batch.isEmpty()) break
             val ok = runStep("quiz_attempts[${batch.size}]") {
                 remote.pushQuizAttempts(
@@ -106,7 +120,7 @@ class SyncEngine(
                         )
                     },
                 )
-                dao.markQuizAttemptsSynced(batch.map { it.id })
+                dao.markQuizAttemptsSynced(userId, batch.map { it.id })
             }
             if (!ok) { allSynced = false; break }
             if (batch.size < PUSH_BATCH) break
@@ -135,7 +149,7 @@ class SyncEngine(
                         )
                     },
                 )
-                dao.markProgressSynced(userId, batch.map { it.wordId })
+                batch.forEach { dao.markProgressSynced(userId, it.wordId, it.clientUpdatedAt) }
             }
             if (!ok) { allSynced = false; break }
             if (batch.size < PUSH_BATCH) break

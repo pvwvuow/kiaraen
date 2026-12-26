@@ -76,6 +76,17 @@ data class CatLearnedCount(
     val cnt: Int,
 )
 
+/** POJO for [ProgressDao.lessonTicks] — one canonical unit's tick inputs. */
+data class LessonTickRow(
+    val catId: Long,
+    val lessonId: String,
+    val totalWords: Int,
+    val readWords: Int,
+    val mistakeWords: Int,
+    val passed: Int,
+    val failed: Int,
+)
+
 /** POJO for [ProgressDao.levelProgress] — learned count grouped by level. */
 data class LevelLearnedCount(
     val levelId: String,

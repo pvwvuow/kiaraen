@@ -37,7 +37,10 @@ import com.kiaraen.app.core.TtsPlayer
 import com.kiaraen.app.data.local.AppPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.time.DayOfWeek
 
 /**
  * The approved kiara design, pixel for pixel: the prototype page (built from
@@ -53,6 +56,10 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         const val ENTRY = "web/index.html"
         private const val URL = "file:///android_asset/$ENTRY"
         private const val BACKUP = "kiara-web-state.json"
+        private const val KEY_PENDING_AUTH = "kiara.pendingAuth"
+        // The learner state is ~1 MB even fully progressed; anything far
+        // beyond that is a page bug, not a backup worth filling disk with.
+        private const val MAX_BACKUP_CHARS = 16 * 1024 * 1024
         val BG: Int = Color.parseColor("#F7F6F3")
 
         /** Warm-charcoal page background of the dark theme (kiara-dark.css). */
@@ -67,21 +74,35 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
     private var webView: WebView? = null
     private var pageReady = false
+    private var pendingAuthCallback: String? = null
     private var insetTopCss = 0f
     private var darkTheme = false
-    private var onPermission: ((Boolean) -> Unit)? = null
+    private var authReloadTried = false
+    // Bridge calls arrive on binder threads and can overlap: file backup
+    // writes share one tmp file, and reminder updates must land in tap
+    // order (an out-of-order off could cancel a just-enabled reminder).
+    private val backupLock = Any()
+    private val reminderMutex = Mutex()
+    private val permissionCallbacks = mutableListOf<(Boolean) -> Unit>()
     private val prefs by lazy { AppPrefs(activity.applicationContext) }
 
     // must be registered while the activity is being created
     private val permissionLauncher =
         activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            onPermission?.invoke(granted)
-            onPermission = null
+            // Every waiter gets the answer: a reminder toggle and a test
+            // tap can both be waiting on the same dialog.
+            val callbacks = permissionCallbacks.toList()
+            permissionCallbacks.clear()
+            callbacks.forEach { runCatching { it(granted) } }
         }
 
     /** Builds the screen. Returns false (→ native UI) if this phone has no usable WebView. */
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    fun attach(savedState: Bundle?): Boolean {
+    fun attach(savedState: Bundle?, dark: Boolean): Boolean {
+        // An auth code queued before a recreate (renderer death, config
+        // change) is still owed to the page; MainActivity will not
+        // re-deliver the intent, so restore it from saved state here.
+        pendingAuthCallback = savedState?.getString(KEY_PENDING_AUTH)
         val wv = try {
             WebView(activity)
         } catch (t: Throwable) {
@@ -111,18 +132,42 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
-                if (url.scheme == "file") return false
+                // Only the bundled app may load inside the WebView (the JS
+                // bridge is injected into every frame, so no other origin
+                // may ever render here). The path is pinned to the web/
+                // asset folder with no ".." segment: a crafted
+                // file:///android_asset/../ link must not walk out of the
+                // assets into private app files.
+                val path = url.path.orEmpty()
+                if (url.scheme == "file" &&
+                    path.startsWith("/android_asset/web/") &&
+                    ".." !in path.split('/')
+                ) return false
+                // External subframes are blocked silently; only a main-frame
+                // navigation is handed to the system browser/app.
+                if (!request.isForMainFrame) return true
                 openExternal(url)
                 return true
             }
 
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                // A reload/recreate starts a fresh page: until it finishes,
+                // auth callbacks queue instead of evaluating into a dying
+                // page where window.KiaraAuth no longer exists (the code
+                // was silently lost there).
+                pageReady = false
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
+                if (url?.startsWith("file:///android_asset/") != true) return
                 pageReady = true
                 pushInsets()
+                pendingAuthCallback?.let { deliverAuthCallback(it) }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 // the page renderer was killed (low memory on weak phones): start over, don't crash
+                pageReady = false
                 (view.parent as? ViewGroup)?.removeView(view)
                 runCatching { view.destroy() }
                 webView = null
@@ -136,10 +181,10 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        // Restore the persisted theme before the page paints (chrome + surface).
-        darkTheme = runCatching {
-            kotlinx.coroutines.runBlocking { prefs.isWebDark() }
-        }.getOrDefault(false)
+        // Theme was already read once by MainActivity for the chrome;
+        // reading DataStore again here blocked the main thread a second
+        // time on every cold start.
+        darkTheme = dark
         if (darkTheme) {
             wv.setBackgroundColor(DARK_BG)
             root.setBackgroundColor(DARK_BG)
@@ -190,17 +235,63 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 }
 
                 override fun onDestroy(owner: LifecycleOwner) {
-                    runCatching { webView?.destroy() }
+                    pageReady = false
+                    permissionCallbacks.clear()
+                    val view = webView
                     webView = null
+                    runCatching {
+                        view?.stopLoading()
+                        view?.removeJavascriptInterface("KiaraNative")
+                        (view?.parent as? ViewGroup)?.removeView(view)
+                        view?.destroy()
+                    }
                 }
             },
         )
-        TtsPlayer.warmUp(activity.applicationContext)
         return true
+    }
+
+    /**
+     * Google OAuth return (kiaraen://auth/callback?code=…). The page owns
+     * the PKCE verifier, so the URL is handed to window.KiaraAuth; queued
+     * until the page exists on a cold start straight from the browser.
+     */
+    fun handleAuthCallback(uri: Uri) {
+        authReloadTried = false
+        val url = uri.toString()
+        if (!pageReady) {
+            pendingAuthCallback = url
+            return
+        }
+        deliverAuthCallback(url)
+    }
+
+    private fun deliverAuthCallback(url: String) {
+        // Keep the code queued until the page confirms it took it: the
+        // current page may be privacy.html (no KiaraAuth) or mid-reload,
+        // where a fire-and-forget evaluate would drop a one-time code.
+        pendingAuthCallback = url
+        val view = webView ?: return
+        val quoted = org.json.JSONObject.quote(url)
+        view.evaluateJavascript(
+            "(function(){try{if(window.KiaraAuth){" +
+                "KiaraAuth.handleCallback($quoted);return 1}}catch(e){}return 0})()",
+        ) { result ->
+            if (result == "1") {
+                if (pendingAuthCallback == url) pendingAuthCallback = null
+                authReloadTried = false
+            } else if (!authReloadTried) {
+                // Wrong page (e.g. privacy): go back to the app entry once;
+                // onPageFinished re-delivers the still-queued code there.
+                authReloadTried = true
+                webView?.loadUrl(URL)
+            }
+        }
     }
 
     fun saveState(out: Bundle) {
         webView?.saveState(out)
+        pendingAuthCallback?.let { out.putString(KEY_PENDING_AUTH, it) }
     }
 
     private fun pushInsets() {
@@ -227,6 +318,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     }
 
     private fun openExternal(uri: Uri) {
+        if (uri.scheme !in setOf("https", "tg", "mailto")) return
         runCatching {
             activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -240,11 +332,18 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             cb(true)
             return
         }
-        onPermission = cb
+        if (activity.isFinishing || activity.isDestroyed) {
+            cb(false)
+            return
+        }
+        val first = permissionCallbacks.isEmpty()
+        permissionCallbacks.add(cb)
+        if (!first) return // dialog already showing; this callback is queued
         runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             .onFailure {
-                onPermission = null
-                cb(false)
+                val callbacks = permissionCallbacks.toList()
+                permissionCallbacks.clear()
+                callbacks.forEach { runCatching { it(false) } }
             }
     }
 
@@ -265,20 +364,79 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         }
 
         @JavascriptInterface
-        fun setReminder(on: Boolean, hour: Int, minute: Int, days: String?, smart: Boolean, fromUser: Boolean) {
-            val set = days.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                runCatching { prefs.setReminder(on, hour, minute, set, smart) }
-                runCatching { ReminderScheduler.reschedule(app, on) }
+        fun speakQueue(wordsJson: String?, rate: Double) {
+            val words = runCatching {
+                val arr = org.json.JSONArray(wordsJson ?: "[]")
+                (0 until arr.length()).map { arr.optString(it) }
+            }.getOrDefault(emptyList())
+            if (words.isEmpty()) return
+            val r = when {
+                rate < 0.8 -> "slow"
+                rate > 1.2 -> "fast"
+                else -> "normal"
             }
-            if (on && fromUser) activity.runOnUiThread { withNotificationPermission { } }
+            activity.runOnUiThread { TtsPlayer.speakQueue(app, words, r) }
         }
 
         @JavascriptInterface
-        fun testReminder() {
+        fun stopSpeak() {
+            activity.runOnUiThread { TtsPlayer.stop() }
+        }
+
+        @JavascriptInterface
+        fun setReminder(
+            on: Boolean,
+            hour: Int,
+            minute: Int,
+            days: String?,
+            smart: Boolean,
+            fromUser: Boolean,
+            smartHour: Int,
+        ) {
+            // Only real ISO weekday names may reach storage: anything else
+            // would sit in DataStore forever and never match the worker.
+            val validDays = DayOfWeek.entries.map { it.name }.toSet()
+            val set = days.orEmpty().split(',')
+                .map { it.trim().uppercase() }
+                .filter { it in validDays }
+                .toSet()
+            activity.lifecycleScope.launch(Dispatchers.IO) {
+                // Serialized: rapid toggles must persist + reschedule in tap
+                // order, never with a stale "off" landing last.
+                reminderMutex.withLock {
+                    runCatching { prefs.setReminder(on, hour, minute, set, smart, smartHour) }
+                    runCatching { ReminderScheduler.reschedule(app, on) }
+                }
+            }
+            // The page only sets fromUser on the off->on transition, so this
+            // never re-prompts on every time/day tweak. A denial is said out
+            // loud instead of leaving an "on" reminder that cannot arrive.
+            if (on && fromUser) {
+                activity.runOnUiThread {
+                    withNotificationPermission { ok ->
+                        if (!ok && !activity.isDestroyed) {
+                            webView?.evaluateJavascript(
+                                "window.KIARA && KIARA.toast(" +
+                                    "'بدون اجازهٔ اعلان، یادآور نمی‌رسه')",
+                                null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        /** False = permission still needed; the page must not claim "sent". */
+        fun testReminder(): Boolean {
+            if (ReminderScheduler.canPost(app)) {
+                ReminderScheduler.postTest(app)
+                return true
+            }
             activity.runOnUiThread {
                 withNotificationPermission { ok -> if (ok) ReminderScheduler.postTest(app) }
             }
+            return false
         }
 
         @JavascriptInterface
@@ -322,6 +480,23 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             }
         }
 
+        /**
+         * Open an auth URL in the system browser / Telegram app. Google
+         * sign-in must never run inside the WebView, and the Telegram
+         * deep link must reach the Telegram app. Allow-listed hosts only:
+         * our Supabase project (OAuth authorize) and t.me (bot deep link).
+         */
+        @JavascriptInterface
+        fun openExternal(url: String?) {
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+            val supabaseHost = runCatching { Uri.parse(BuildConfig.SUPABASE_URL).host }
+                .getOrNull()
+            val allowed = uri.scheme == "https" &&
+                (uri.host == "t.me" || (supabaseHost != null && uri.host == supabaseHost))
+            if (!allowed) return
+            activity.runOnUiThread { this@KiaraWebHost.openExternal(uri) }
+        }
+
         @JavascriptInterface
         fun appVersion(): String = BuildConfig.VERSION_NAME
 
@@ -332,17 +507,41 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
         @JavascriptInterface
         fun saveBackup(json: String?) {
-            if (json.isNullOrEmpty()) return
-            runCatching {
-                val dir = activity.filesDir
-                val tmp = File(dir, "$BACKUP.tmp")
-                tmp.writeText(json)
-                if (!tmp.renameTo(File(dir, BACKUP))) tmp.delete()
+            // Synchronized: bridge calls overlap on binder threads, and two
+            // writers sharing one tmp file could interleave into a corrupt
+            // mirror (or a wipe racing a save resurrecting wiped progress).
+            synchronized(backupLock) {
+                runCatching {
+                    val dir = activity.filesDir
+                    val tmp = File(dir, "$BACKUP.tmp")
+                    if (json.isNullOrEmpty()) {
+                        // Empty means "wipe": account switch / account deletion.
+                        // Returning early here resurrected the previous account's
+                        // progress from this file on the next load.
+                        tmp.delete()
+                        File(dir, BACKUP).delete()
+                        return@runCatching
+                    }
+                    if (json.length > MAX_BACKUP_CHARS) return@runCatching
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(File(dir, BACKUP))) {
+                        // Rename over an existing file can fail on some
+                        // filesystems; a plain copy still lands the newest
+                        // state instead of silently keeping the stale mirror.
+                        tmp.copyTo(File(dir, BACKUP), overwrite = true)
+                        tmp.delete()
+                    }
+                }
             }
         }
 
         @JavascriptInterface
-        fun loadBackup(): String =
-            runCatching { File(activity.filesDir, BACKUP).takeIf { it.isFile }?.readText() }.getOrNull().orEmpty()
+        fun loadBackup(): String = synchronized(backupLock) {
+            runCatching {
+                File(activity.filesDir, BACKUP)
+                    .takeIf { it.isFile && it.length() <= MAX_BACKUP_CHARS }
+                    ?.readText()
+            }.getOrNull().orEmpty()
+        }
     }
 }
