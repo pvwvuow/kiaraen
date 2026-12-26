@@ -242,6 +242,23 @@ deploy نشده است؛ این طبیعی است و نشانهٔ خرابی ر�
 - [ ] انتشار `web/privacy.html` روی یک URL عمومی قابل دسترس (برای مارکت
       و Branding گوگل) و ثبت همان URL در مارکت/گوگل.
 
+### آپدیت درون‌برنامه‌ای (GitHub Releases)
+
+- تنظیمات ← «بررسی آپدیت» (وب + Compose): نسخهٔ فعلی، چک
+  `api.github.com/repos/pvwvuow/kiaraen/releases` (prerelease حساب است،
+  draft نه)، اولین ریلیزی که asset ‏APK دارد، دانلود داخل اپ با پیشرفت،
+  سپس نصب‌کنندهٔ اندروید (FileProvider + اجازهٔ نصب از کیارا).
+- قرارداد انتشار هر نسخه: تگ `v<versionName>` (مثل `v0.10.1`)، asset با
+  نام دقیق `kiaraen-v<versionName>-vc<versionCode>.apk`
+  (مثل `kiaraen-v0.10.1-vc15.apk`) و یک خط `versionCode: 15` در بدنهٔ
+  ریلیز. workflow ‏`android-release.yml` با push تگ همین asset را
+  می‌سازد و به ریلیز وصل می‌کند؛ asset آپدیت debug-signed است چون
+  نسخه‌های تستی محمد debug هستند و اندروید آپدیت روی امضای متفاوت را
+  رد می‌کند. بیلد امضاشدهٔ مارکت (اگر سکرت‌ها باشند) جدا وصل می‌شود و
+  نام `kiaraen-*.apk` ندارد تا آپدیتر آن را برندارد.
+- قبل از هر ریلیز: `versionCode` یکی بالا + `versionName` تازه در
+  `app/build.gradle.kts` و `FALLBACK_VERSION` در `web/kiara-pages.js`.
+
 ---
 
 ## پیوست: امکان Push برنچ (بررسی اندازه — Push انجام نشده)
@@ -250,7 +267,7 @@ deploy نشده است؛ این طبیعی است و نشانهٔ خرابی ر�
   جلوتر از `origin/main`** و ۲۸۳ فایل تغییرکرده نسبت به main؛ این دو عدد با
   هر کامیت جدید عوض می‌شوند و **قبل از Push باید دوباره شمرده شوند**
   (`git rev-list --count origin/main..HEAD`). حجم pack گیت حدود ۲۰٫۸MiB.
-  نسخه اپ: `0.10.0` (versionCode 14).
+  نسخه اپ: `0.10.1` (versionCode 15).
 - بزرگ‌ترین فایل: `web/kiara-app.html` با حدود ۱۶٫۵MB؛ بعدی
   `content/curriculum.json` با حدود ۱٫۶MB. **هیچ فایلی به سقف ۵۰MB هشدار
   گیت‌هاب (چه رسد به سقف سخت ۱۰۰MB) نزدیک نیست**؛ از نظر اندازه Push
