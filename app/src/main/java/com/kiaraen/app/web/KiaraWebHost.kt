@@ -32,6 +32,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.kiaraen.app.BuildConfig
+import com.kiaraen.app.core.AppUpdater
 import com.kiaraen.app.core.ReminderScheduler
 import com.kiaraen.app.core.TtsPlayer
 import com.kiaraen.app.data.local.AppPrefs
@@ -499,6 +500,104 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
         @JavascriptInterface
         fun appVersion(): String = BuildConfig.VERSION_NAME
+
+        @JavascriptInterface
+        fun appVersionCode(): Int = BuildConfig.VERSION_CODE
+
+        /**
+         * In-app update (GitHub Releases). Async: the answer lands in
+         * window.KiaraUpdate.onCheck(jsonString) — the WebView itself
+         * cannot download-to-install, so check/download/install all run
+         * natively and report progress back the same way.
+         */
+        @JavascriptInterface
+        fun checkUpdate() {
+            activity.lifecycleScope.launch(Dispatchers.IO) {
+                val payload = when (val r = AppUpdater.check()) {
+                    is AppUpdater.CheckResult.Found -> org.json.JSONObject()
+                        .put("ok", true)
+                        .put("release", r.release.toJson())
+                    AppUpdater.CheckResult.NoRelease -> org.json.JSONObject()
+                        .put("ok", true)
+                        .put("release", org.json.JSONObject.NULL)
+                        .put("currentVersion", BuildConfig.VERSION_NAME)
+                    is AppUpdater.CheckResult.Failed -> org.json.JSONObject()
+                        .put("ok", false)
+                        .put("message", r.messageFa)
+                        .put("currentVersion", BuildConfig.VERSION_NAME)
+                }
+                emitUpdateEvent("onCheck", payload)
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(apkUrl: String?, apkName: String?, apkSize: Double) {
+            val name = apkName.orEmpty().substringAfterLast('/')
+            if (!AppUpdater.isAllowedApkUrl(apkUrl) || !name.endsWith(".apk", true)) {
+                emitUpdateEvent(
+                    "onInstall",
+                    org.json.JSONObject().put("ok", false)
+                        .put("message", "لینک آپدیت معتبر نیست"),
+                )
+                return
+            }
+            activity.lifecycleScope.launch(Dispatchers.IO) {
+                val release = AppUpdater.ReleaseInfo(
+                    versionName = "",
+                    versionCode = null,
+                    tag = "",
+                    notes = "",
+                    apkUrl = apkUrl.orEmpty(),
+                    apkName = name,
+                    apkSize = apkSize.toLong(),
+                    prerelease = false,
+                )
+                val file = AppUpdater.download(app, release) { pct ->
+                    emitUpdateEvent(
+                        "onProgress",
+                        org.json.JSONObject().put("pct", pct),
+                    )
+                }
+                if (file == null) {
+                    emitUpdateEvent(
+                        "onInstall",
+                        org.json.JSONObject().put("ok", false)
+                            .put("message", "دانلود آپدیت نشد؛ اینترنت را چک کن و دوباره تلاش کن"),
+                    )
+                    return@launch
+                }
+                when (val r = AppUpdater.install(app, file)) {
+                    AppUpdater.InstallResult.InstallerOpened -> emitUpdateEvent(
+                        "onInstall",
+                        org.json.JSONObject().put("ok", true).put("state", "installer"),
+                    )
+                    AppUpdater.InstallResult.NeedsInstallPermission -> emitUpdateEvent(
+                        "onInstall",
+                        org.json.JSONObject().put("ok", false).put("state", "permission")
+                            .put(
+                                "message",
+                                "دانلود تمام شد؛ اجازهٔ نصب از کیارا را روشن کن و دوباره «نصب آپدیت» را بزن",
+                            ),
+                    )
+                    is AppUpdater.InstallResult.Failed -> emitUpdateEvent(
+                        "onInstall",
+                        org.json.JSONObject().put("ok", false).put("message", r.messageFa),
+                    )
+                }
+            }
+        }
+
+        private fun emitUpdateEvent(fn: String, payload: org.json.JSONObject) {
+            val quoted = org.json.JSONObject.quote(payload.toString())
+            activity.runOnUiThread {
+                if (!activity.isDestroyed) {
+                    webView?.evaluateJavascript(
+                        "window.KiaraUpdate && KiaraUpdate.$fn && KiaraUpdate.$fn($quoted)",
+                        null,
+                    )
+                }
+            }
+        }
 
         @JavascriptInterface
         fun setStatusBarTheme(dark: Boolean) {
