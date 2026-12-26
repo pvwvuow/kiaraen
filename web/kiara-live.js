@@ -3,7 +3,13 @@
  * Turns the approved prototype (kiara-app.html) into the real app without
  * changing how it looks: real lessons from the 5000-word bank, spaced review,
  * quiz results, streak, daily goal, coins, badges, bookmarks, search,
- * reminders, settings and profile, all saved on the phone. The Android shell
+ * reminders, settings and profile, all saved on the phone.
+ * Learning model aligned with @kiaraENbot (v0.9.0): a lesson is a 20-word
+ * unit, reading it all then an immediate 10-question test (pass >= 7) earns
+ * ✅⭐, read-only is 📝, a failed test or a later mistake on a passed unit is
+ * ❌ and the tick returns only by passing the mistakes test; SM-2 scheduling
+ * (ease 2.5, again/hard/good/easy), XP (quiz XP capped at 50/day), lookup +
+ * add-your-own-word, streak. The Android shell
  * (window.KiaraNative) adds speech, notifications, share, haptics and a backup
  * of the saved state. Hooks: window.KIARA (exported by the prototype) and the
  * KL.* callbacks the build patches into it (web/patches.json).
@@ -24,8 +30,10 @@
   function lat(s) { return String(s || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }); }
 
   var LV = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-  var IV = [1, 1, 2, 4, 7, 15, 30, 60];          // review interval (days) per box
-  var LESSON = 5;                                 // words per lesson
+  var IV = [1, 1, 2, 4, 7, 15, 30, 60];          // legacy Leitner boxes (migration only)
+  var LESSON = 20;                                // words per lesson/unit (bot model)
+  var TEST_Q = 10;                                // unit/mistakes test questions
+  var QUIZ_XP_CAP = 50;                           // quiz XP per day (bot anti-farm cap)
   var KEY = 'kiara.v1';
   var DAYS_EN = ['SATURDAY', 'SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
   var WEEK_FA = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
@@ -39,11 +47,11 @@
 
   /* ── saved state ── */
   function defaults() {
-    return {v: 1, lvl: 'A1', goal: 10, coins: 0, quizzes: 0, perfect: 0, night: 0, best: 0,
+    return {v: 1, lvl: 'A1', goal: 10, coins: 0, xp: 0, xd: null, quizzes: 0, perfect: 0, night: 0, best: 0,
       name: '', phone: '', av: 0,
       rem: {on: true, t: '20:00', days: [1, 1, 1, 1, 1, 1, 0], smart: false},
       set: {sound: true, rate: 1, auto: true},
-      my: null, bm: {}, w: {}, d: {}, m: {}};
+      my: null, bm: {}, w: {}, d: {}, m: {}, u: {}, aw: {}, h: {}};
   }
   function load() {
     var raw = null, s = null;
@@ -58,6 +66,9 @@
       Object.keys(d[k]).forEach(function (j) { if (!(j in s[k])) s[k][j] = d[k][j]; });
     });
     if (LV.indexOf(s.lvl) < 0) s.lvl = 'A1';
+    ['bm', 'w', 'd', 'm', 'u', 'aw', 'h'].forEach(function (k) {
+      if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+    });
     return s;
   }
   var ST = load();
@@ -76,8 +87,19 @@
   /* ── mistakes — every wrong answer lands here, one list (v0.8.0) ── */
   function addMistake(en) {
     if (!en) return;
+    ST.h[en] = (ST.h[en] || 0) + 1;               // hard-word history, never cleared
+    if (!ST.w[en]) return;                        // active mistake only for studied words
     var m = ST.m[en] || (ST.m[en] = {n: 0, t: 0});
     m.n++; m.t = today();
+  }
+  /* ── XP (bot: learn +10, review grade 2/5/10/12, quiz score*5 capped) ── */
+  function addXp(n) { if (n > 0) ST.xp = (ST.xp || 0) + n; }
+  function quizXpAward(score) {
+    var t = today();
+    if (!ST.xd || ST.xd.d !== t) ST.xd = {d: t, q: 0};
+    var award = Math.max(0, Math.min(score * 5, QUIZ_XP_CAP - ST.xd.q));
+    ST.xd.q += award; addXp(award);
+    return award;
   }
   function mistakeList() {
     return Object.keys(ST.m).sort(function (a, b) { return ST.m[b].t - ST.m[a].t || ST.m[b].n - ST.m[a].n; })
@@ -96,7 +118,7 @@
 
   /* ── word bank ── */
   var IX = {};
-  LV.forEach(function (lv) { (K.KBW[lv] || []).forEach(function (e) { if (!IX[e[0]]) IX[e[0]] = {e: e, lv: lv}; }); });
+  LV.forEach(function (lv) { (K.KBW[lv] || []).forEach(function (e, i) { if (!IX[e[0]]) IX[e[0]] = {e: e, lv: lv, i: i}; }); });
   function catName(lv, ci) { var c = K.KBC[lv] && K.KBC[lv][ci]; return c ? c[1] : ''; }
   // prototype card format: [word, meaning, phonetic slot, example slot, level]
   function card(e, lv) {
@@ -110,6 +132,74 @@
     return [en, fallbackFa || (w && w.f) || '', '', '', (w && w.l) || ST.lvl];
   }
   function nextLevel(lv) { var i = LV.indexOf(lv); return i >= 0 && i < LV.length - 1 ? LV[i + 1] : ''; }
+
+  /* ── units (bot model): a level's bank in order, 20 words per unit ── */
+  function unitKey(lv, ui) { return lv + ':' + ui; }
+  function unitEntries(lv, ui) { return (K.KBW[lv] || []).slice(ui * LESSON, ui * LESSON + LESSON); }
+  function unitCount(lv) { return Math.ceil((K.KBW[lv] || []).length / LESSON); }
+  function currentUnit(lv) {
+    var list = K.KBW[lv] || [];
+    for (var i = 0; i < list.length; i++) if (!ST.w[list[i][0]]) return Math.floor(i / LESSON);
+    return Math.max(0, unitCount(lv) - 1);
+  }
+  /* bot unitMark: all read + active mistake -> ❌; passed -> ✅⭐;
+     failed test -> ❌; read-only -> 📝; not fully read -> '' */
+  function unitMark(lv, ui) {
+    var ws = unitEntries(lv, ui);
+    if (!ws.length || !ws.every(function (e) { return !!ST.w[e[0]]; })) return '';
+    if (ws.some(function (e) { return !!ST.m[e[0]]; })) return '❌';
+    var u = ST.u[unitKey(lv, ui)];
+    if (u && u.p === 1) return '✅⭐';
+    if (u && u.p === 0) return '❌';
+    return '📝';
+  }
+  /* a mistake on a word of a passed unit blocks its tick: only the
+     mistakes test forgives it, never an ordinary quiz/review (bot rule) */
+  function isTickBlocker(en) {
+    var x = IX[en];
+    if (!x) return false;
+    var u = ST.u[unitKey(x.lv, Math.floor(x.i / LESSON))];
+    return !!(u && u.p === 1);
+  }
+
+  /* ── SM-2 (bot grade()): ease 2.5 start, floor 1.3, cap 2.8 ── */
+  function sm2Init(w) {
+    if (w.e == null) { w.e = 2.5; w.iv = IV[w.b || 0] || 1; w.rp = w.b || 0; w.lp = 0; }
+    return w;
+  }
+  function sm2Sync(w) { w.b = w.iv >= 21 ? 4 : (w.rp > 0 ? 1 : 0); }
+  function sm2(w, g) {
+    sm2Init(w);
+    var t = today();
+    if (g === 'again') { w.iv = 0; w.e = Math.max(1.3, w.e - 0.2); w.lp++; w.rp = 0; }
+    else if (g === 'hard') { w.iv = Math.max(1, w.iv * 1.2); w.e = Math.max(1.3, w.e - 0.15); w.rp++; }
+    else if (g === 'good') { w.iv = w.rp === 0 ? 1 : (w.rp === 1 ? 3 : w.iv * w.e); w.rp++; }
+    else { w.iv = w.rp === 0 ? 4 : w.iv * w.e * 1.3; w.e = Math.min(2.8, w.e + 0.15); w.rp++; }
+    w.iv = g === 'again' ? 0 : Math.min(365, Math.max(1, Math.round(w.iv)));
+    w.d = t + w.iv; w.lr = t;
+    sm2Sync(w);
+    return w;
+  }
+  /* correct quiz answer = retrieval: advance SM-2, but only when spaced
+     (not same-day recall right after learning) — bot quizAdvance() */
+  function quizAdvance(w) {
+    sm2Init(w);
+    var t = today();
+    if (!w.lr || w.lr >= t) return;
+    w.e = Math.min(2.8, w.e + 0.05);
+    w.iv = Math.min(365, Math.max((w.iv || 0) + 1, Math.round(Math.max(1, w.iv || 1) * w.e)));
+    w.rp++; w.d = Math.max(w.d || 0, t + w.iv); w.lr = t;
+    sm2Sync(w);
+  }
+  function promote(en, faText) {
+    var t = today(), w = ST.w[en];
+    if (!w) w = ST.w[en] = {b: 0, d: t, l: (IX[en] && IX[en].lv) || ST.lvl,
+      f: faText || (IX[en] && IX[en].e[2]) || '', t: t};
+    sm2Init(w);
+    if (w.b < 1) { w.rp = Math.max(w.rp, 1); w.iv = Math.max(w.iv || 0, 1); w.d = t + w.iv; w.lr = t; sm2Sync(w); return 1; }
+    quizAdvance(w);
+    return 0;
+  }
 
   function stats() {
     if (cache) return cache;
@@ -176,17 +266,11 @@
 
   /* ── learn (lessons from the word bank) ── */
   var lastAct = '';
-  var sess = {known: 0, coins: 0, practice: false, words: null};
-  function lessonPick(lv) {
-    var out = [], list = K.KBW[lv] || [];
-    for (var i = 0; i < list.length && out.length < LESSON; i++) if (!ST.w[list[i][0]]) out.push(card(list[i], lv));
-    return out;
-  }
+  var sess = {known: 0, coins: 0, practice: false, words: null, unit: null};
   function lessonInfo(lv) {
-    var p = stats().per[lv], list = K.KBW[lv] || [], first = null;
-    for (var i = 0; i < list.length; i++) if (!ST.w[list[i][0]]) { first = list[i]; break; }
-    return {no: Math.min(Math.floor(p.seen / LESSON) + 1, Math.ceil(p.total / LESSON)), of: Math.ceil(p.total / LESSON),
-      title: first ? catName(lv, first[3]) : 'سطح ' + lv};
+    var ui = currentUnit(lv), ws = unitEntries(lv, ui);
+    return {no: ui + 1, of: unitCount(lv), ui: ui, mark: unitMark(lv, ui),
+      title: ws.length ? catName(lv, ws[0][3]) : 'سطح ' + lv};
   }
   function setDots(sel, n) {
     var box = $(sel);
@@ -195,7 +279,7 @@
     for (var i = 0; i < n; i++) box.appendChild(document.createElement('i'));
   }
   function startLearn(src) {
-    var arr = [], title = '';
+    var arr = [], title = '', unit = null;
     if (src === 'topic') {
       var tp = K.topic() || {}, fresh = [], seen = [];
       (tp.words || []).forEach(function (w) { (ST.w[w[0]] ? seen : fresh).push(cardOf(w[0], w[1])); });
@@ -203,16 +287,24 @@
       title = tp.title || '';
     } else {
       if (src === 'level') { var L = K.level(); if (L && LV.indexOf(L.code) >= 0) ST.lvl = L.code; }
-      var lv = ST.lvl;
-      arr = lessonPick(lv);
-      while (!arr.length && nextLevel(lv)) { lv = nextLevel(lv); arr = lessonPick(lv); }
-      ST.lvl = lv;
+      var lv = ST.lvl, ui = currentUnit(lv), ws = unitEntries(lv, ui);
+      while (ws.length && ws.every(function (e) { return !!ST.w[e[0]]; }) &&
+             unitMark(lv, ui) === '✅⭐' && ui + 1 < unitCount(lv)) {
+        ui++; ws = unitEntries(lv, ui);
+      }
+      if (!ws.length && nextLevel(lv)) { lv = nextLevel(lv); ST.lvl = lv; ui = currentUnit(lv); ws = unitEntries(lv, ui); }
+      var all = ws.map(function (e) { return card(e, lv); });
+      var unread = all.filter(function (c) { return !ST.w[c[0]]; });
+      /* resume at the unread words; a fully-read unit (📝/❌) re-reads whole,
+         then the immediate test decides the tick (rereading alone never does) */
+      arr = unread.length ? unread : all;
+      unit = {lv: lv, ui: ui, all: all};
       cache = null;
       var li = lessonInfo(lv);
-      title = li.title + ' · درس ' + fa(li.no);
+      title = li.title + ' · درس ' + fa(ui + 1) + (unitMark(lv, ui) ? ' ' + unitMark(lv, ui) : '');
     }
     if (!arr.length) { K.toast('همه‌ی واژه‌ها رو دیدی! حالا وقت مروره'); return false; }
-    sess = {known: 0, coins: 0, practice: false, words: arr};
+    sess = {known: 0, coins: 0, practice: false, words: arr, unit: unit};
     setDots('#l-dots', arr.length);
     txt($('#scr-learn .shead b'), title);
     K.setLearn(arr);
@@ -227,20 +319,23 @@
     lastAct = '';
     if (act === 'know') {
       if (!cur) {
-        ST.w[en] = {b: 0, d: t + 1, l: w[4] || ST.lvl, f: w[1], t: t};
-        day().l++; ST.coins += 3; sess.known++; sess.coins += 3;
+        ST.w[en] = {b: 0, d: t + 1, l: w[4] || ST.lvl, f: w[1], t: t, e: 2.5, iv: 1, rp: 0, lp: 0, lr: t};
+        day().l++; ST.coins += 3; addXp(10); sess.known++; sess.coins += 3;
         goalCheck();
       } else if (cur.b < 1) {
         cur.d = t + 1;
       }
     } else {
       /* «بلد نیستم» — a wrong signal: the word lands in the mistakes list */
-      if (!cur) ST.w[en] = {b: 0, d: t + 1, l: w[4] || ST.lvl, f: w[1], t: t};
+      if (!cur) ST.w[en] = {b: 0, d: t + 1, l: w[4] || ST.lvl, f: w[1], t: t, e: 2.5, iv: 1, rp: 0, lp: 0, lr: t};
       else cur.d = t + 1;
       addMistake(en);
     }
     if (idx + 1 >= total) {
-      txt($('#l-done p'), fa(sess.known) + ' واژه خوندی و ' + fa(sess.coins) + ' سکه گرفتی — حالا آزمونشو بزن');
+      var mark = sess.unit ? unitMark(sess.unit.lv, sess.unit.ui) : '';
+      txt($('#l-done p'), fa(sess.known) + ' واژه خوندی و ' + fa(sess.coins) + ' سکه گرفتی' +
+        (mark ? ' · وضعیت درس: ' + mark : '') +
+        ' — حالا آزمون ' + fa(TEST_Q) + ' سؤالی‌شو بزن (قبولی از ' + fa(7) + ')');
       levelCheck();
     }
     dirty();
@@ -259,7 +354,7 @@
     }
     if (!list.length) { K.toast('اول چند واژه یاد بگیر، بعد مرورشون می‌کنیم'); return false; }
     var arr = list.slice(0, 20).map(function (en) { return cardOf(en); });
-    sess = {known: 0, coins: 0, practice: practice};
+    sess = {known: 0, coins: 0, practice: practice, words: null, unit: null};
     K.setReview(arr, arr.length);
     if (practice) later('مرور امروز تمومه؛ این یه تمرین آزاده', 350);
     return true;
@@ -268,17 +363,17 @@
     if (!w) return;
     var act = lastAct || 'ok', t = today(), x = ST.w[w[0]];
     lastAct = '';
-    if (x) {
+    if (x && !sess.practice) {
       if (act === 'ok') {
-        /* review keeps an un-learned word (b:0) at «learning»; only a completed
-           quiz promotes it (v0.8.0) */
-        if (!sess.practice) {
-          if (x.b >= 1) { x.b = Math.min(x.b + 1, IV.length - 1); x.d = t + IV[x.b]; }
-          else x.d = t + 1;
-          ST.coins += 1;
-        }
+        /* SM-2 «good». Review keeps an un-learned word (b:0) at «learning»;
+           only a completed quiz/test promotes it (v0.8.0 gate, kept) */
+        if (x.b >= 1) sm2(x, 'good'); else { sm2Init(x); x.d = t + 1; x.lr = t; }
+        ST.coins += 1; addXp(10);
       } else {
-        x.b = x.b >= 1 ? 1 : 0; x.d = t + 1;
+        /* SM-2 «again»: interval resets, ease drops, due today, mistake logged.
+           A passed unit's tick flips to ❌ until the mistakes test (bot rule) */
+        if (x.b >= 1) sm2(x, 'again'); else { sm2Init(x); x.d = t; x.lr = t; }
+        addXp(2);
         addMistake(w[0]);
       }
     }
@@ -294,27 +389,34 @@
   };
 
   /* ── quiz ── */
-  var placement = false, qlog = [];
+  var placement = false, qlog = [], qkind = 'quiz', lastKind = 'quiz', mTargets = [];
   KL.quizPool = function () {
     var ws = Object.keys(ST.w).filter(function (en) { return ST.w[en].b >= 1; })
       .map(function (en) { return [en, ST.w[en].f || (IX[en] ? IX[en].e[2] : '')]; });
     if (ws.length >= 4) return ws;
     return (K.KBW[ST.lvl] || []).slice(0, 60).map(function (e) { return [e[0], e[2]]; });
   };
-  KL.quizSize = function (words) { return Math.min(placement ? 12 : 10, words.length); };
+  KL.quizSize = function (words) { return Math.min(placement ? 12 : TEST_Q, words.length); };
   KL.onAnswer = function (q, ok) {
     if (!q) return;
     qlog.push({w: q.w, ok: ok});
     var x = ST.w[q.w];
-    if (x && !ok) { x.d = today(); x.b = Math.min(x.b, 1); }
+    /* bot recordMistake: due pulled to today, ease untouched. On a passed
+       unit this flips its tick to ❌ until the mistakes test is passed */
+    if (x && !ok && !placement) x.d = Math.min(x.d || today(), today());
     /* placement is a diagnostic — unseen bank words are not «mistakes» to review */
     if (!ok && !placement) addMistake(q.w);
     fx(ok ? 'ok' : 'bad');
     dirty();
   };
-  /* v0.8.0 — the learning gate: only a COMPLETED quiz (hearts not exhausted)
-     pays out «learned» for its correct answers and clears their mistakes;
-     every wrong answer is already in the mistakes list (onAnswer). */
+  /* v0.8.0 learning gate + v0.9.0 bot alignment:
+     - unit test (immediate, 10Q, pass >= 7): pass earns ✅⭐ and forgives the
+       unit's mistakes; fail leaves ❌. Hearts do not gate a test.
+     - mistakes test (pass >= 70%): the ONLY way a ❌ tick returns; forgives
+       the tested words. Fail forgives nothing.
+     - ordinary quiz: completed (hearts left) pays «learned»/SM-2 advance for
+       correct answers and forgives their mistakes — except tick-blockers
+       (words of a passed unit), which only the mistakes test forgives. */
   KL.onQuizDone = function (okN, total, coins) {
     ST.coins += coins || 0;
     ST.quizzes++;
@@ -324,21 +426,46 @@
     day().q++;
     var hs = $$('#q-hearts img'), dim = $$('#q-hearts img.dim');
     var completed = hs.length ? dim.length < hs.length : true;
-    var fresh = 0, t = today();
+    var fresh = 0, need = Math.ceil(7 * total / 10), kind = qkind;
+    lastKind = kind; qkind = 'quiz';
     if (placement) { finishPlacement(); refreshSoon(); qlog = []; dirty(); return; }
-    qlog.forEach(function (r) {
-      if (!completed || !r || !r.w || !r.ok) return;
-      var x = ST.w[r.w];
-      if (!x) x = ST.w[r.w] = {b: 0, d: t, l: (IX[r.w] && IX[r.w].lv) || ST.lvl,
-        f: (IX[r.w] && IX[r.w].e[2]) || '', t: t};
-      if (x.b < 1) { x.b = 1; fresh++; x.d = t + IV[1]; }
-      else { x.b = Math.min(x.b + 1, IV.length - 1); x.d = t + IV[x.b]; }
-      if (ST.m[r.w]) delete ST.m[r.w];
-    });
-    if (completed) {
-      if (fresh > 0) later(fa(fresh) + ' واژه به یادگرفته‌ها اضافه شد', 500);
+    var award = quizXpAward(okN);
+    if (kind === 'unit' && sess.unit) {
+      var lv = sess.unit.lv, ui = sess.unit.ui, pass = total > 0 && okN >= need;
+      ST.u[unitKey(lv, ui)] = {p: pass ? 1 : 0, s: okN, t: today()};
+      if (pass) {
+        sess.unit.all.forEach(function (c) {
+          fresh += promote(c[0], c[1]);
+          if (ST.m[c[0]]) delete ST.m[c[0]];
+        });
+        later('🎉✅⭐ آزمون درس قبول شدی: ' + fa(okN) + ' از ' + fa(total) +
+          ' · +' + fa(award) + ' XP', 500);
+      } else {
+        qlog.forEach(function (r) { if (r && r.ok) fresh += promote(r.w); });
+        later('❌ آزمون درس قبول نشدی: ' + fa(okN) + ' از ' + fa(total) +
+          ' (قبولی از ' + fa(need) + ')؛ مرور کن و دوباره آزمون بده', 500);
+      }
+    } else if (kind === 'mistakes') {
+      if (total > 0 && okN >= need) {
+        mTargets.forEach(function (en) { if (ST.m[en]) delete ST.m[en]; });
+        later('🎉✅⭐ آزمون اشتباهات قبول شدی: ' + fa(okN) + ' از ' + fa(total) +
+          ' · تیک‌ها برگشتن · +' + fa(award) + ' XP', 500);
+      } else {
+        later('❌ آزمون اشتباهات قبول نشدی: ' + fa(okN) + ' از ' + fa(total) +
+          ' (قبولی از ' + fa(need) + ')؛ تیک ❌ موند', 500);
+      }
     } else {
-      later('آزمون کامل نشد؛ واژه‌ای به یادگرفته‌ها اضافه نشد', 500);
+      qlog.forEach(function (r) {
+        if (!completed || !r || !r.w || !r.ok) return;
+        fresh += promote(r.w);
+        if (ST.m[r.w] && !isTickBlocker(r.w)) delete ST.m[r.w];
+      });
+      if (completed) {
+        if (fresh > 0) later(fa(fresh) + ' واژه به یادگرفته‌ها اضافه شد · +' + fa(award) + ' XP', 500);
+        else if (award > 0) later('+' + fa(award) + ' XP', 500);
+      } else {
+        later('آزمون کامل نشد؛ واژه‌ای به یادگرفته‌ها اضافه نشد', 500);
+      }
     }
     refreshSoon();
     qlog = [];
@@ -368,12 +495,15 @@
   }
   function startMistakesQuiz() {
     if (!mistakeCount()) { K.toast('هنوز اشتباهی ثبت نشده'); return; }
-    mquiz = true;
-    K.startQuiz(null, 'مرور اشتباهات');
+    mquiz = true; qkind = 'mistakes'; qlog = [];
+    K.startQuiz(null, 'آزمون اشتباهات');
   }
   function startLessonQuiz() {
-    var ws = (sess.words || []).map(function (w) { return [w[0], w[1]]; });
+    /* immediate unit test: 10 questions sampled from the whole 20-word unit */
+    var src = sess.unit ? sess.unit.all : (sess.words || []);
+    var ws = src.map(function (w) { return [w[0], w[1]]; });
     if (ws.length < 4) { K.toast('اول درس رو کامل ببین، بعد آزمونش'); return; }
+    qkind = sess.unit ? 'unit' : 'quiz'; qlog = [];
     K.startQuiz(ws, 'آزمون درس');
   }
   /* called by the quiz-override patch inside startQuiz: builds the whole
@@ -381,9 +511,10 @@
   KL.quizOverride = function () {
     if (!mquiz) return null;
     mquiz = false;
-    var targets = mistakeList().slice(0, 10).map(function (x) { return [x[0], x[2]]; })
+    var targets = mistakeList().slice(0, TEST_Q).map(function (x) { return [x[0], x[2]]; })
       .filter(function (t2) { return t2[1]; });
-    if (!targets.length) return null;
+    if (!targets.length) { qkind = 'quiz'; return null; }
+    mTargets = targets.map(function (t2) { return t2[0]; });
     var seenM = {};
     targets.forEach(function (t2) { seenM[t2[1]] = 1; });
     var extra = [];
@@ -433,26 +564,57 @@
   }
   function openSaved() {
     var ws = Object.keys(ST.bm).map(function (en) { return [en, ST.bm[en], IX[en] ? IX[en].lv : 'A1']; });
+    Object.keys(ST.aw).forEach(function (en) {
+      if (!ST.bm[en]) ws.push([en, ST.aw[en], (ST.w[en] && ST.w[en].l) || 'A1']);
+    });
     if (!ws.length) { K.toast('هنوز واژه‌ای ذخیره نکردی؛ روی نشانک کارت بزن'); return; }
     var ic = $('#w-saved .vic');
-    K.openTopic('واژه‌های ذخیره‌شده', ic ? ic.src : null, 'واژه‌هایی که نشان کردی', ws);
+    K.openTopic('واژه‌های ذخیره‌شده', ic ? ic.src : null, 'واژه‌هایی که نشان کردی و خودت اضافه کردی', ws);
+  }
+  /* add your own word (bot lookup/add): type «apple = سیب» in search.
+     It enters learning at once (SM-2 interval 1, due tomorrow, +10 XP). */
+  function addManual(en, faText) {
+    en = en.trim().toLowerCase(); faText = faText.trim();
+    if (!en || !faText) return false;
+    var isNew = !ST.w[en], t = today();
+    ST.aw[en] = faText;
+    if (isNew) {
+      ST.w[en] = {b: 1, d: t + 1, l: ST.lvl, f: faText, t: t, e: 2.5, iv: 1, rp: 1, lp: 0, lr: t};
+      day().l++; addXp(10); goalCheck();
+    } else {
+      ST.w[en].f = faText;
+    }
+    dirty(); refreshSoon();
+    K.toast('«' + en + '» به لغت‌هات اضافه شد');
+    return true;
   }
 
   /* ── search (words tab) ── */
   function search(q) {
     q = (q || '').trim();
     if (!q) return;
+    var add = q.match(/^([A-Za-z][A-Za-z' -]*)\s*[=:]\s*(.+)$/);
+    if (add && /[\u0600-\u06FF]/.test(add[2])) { addManual(add[1], add[2]); return; }
     var ci = -1;
     K.KBCOLLS.forEach(function (n, i) { if (ci < 0 && n.indexOf(q) >= 0) ci = i; });
     if (ci >= 0 && K.DISCOVER[ci]) { K.openTopic(K.DISCOVER[ci].n, K.DISCOVER[ci].img, ''); return; }
     var ql = q.toLowerCase(), out = [], seen = {};
+    Object.keys(ST.aw).forEach(function (en) {
+      if (en.indexOf(ql) === 0 || ST.aw[en].indexOf(q) >= 0) { seen[en] = 1; out.push([en, ST.aw[en], ST.lvl]); }
+    });
     LV.forEach(function (lv) {
       (K.KBW[lv] || []).forEach(function (e) {
         if (out.length >= 80 || seen[e[0]]) return;
         if (e[0].toLowerCase().indexOf(ql) === 0 || e[2].indexOf(q) >= 0) { seen[e[0]] = 1; out.push([e[0], e[2], lv]); }
       });
     });
-    if (!out.length) { K.toast('چیزی پیدا نشد'); return; }
+    /* exact lookup first (English or Persian), then the rest */
+    out.sort(function (a, b) {
+      var ea = (a[0].toLowerCase() === ql || a[1] === q) ? 0 : 1;
+      var eb = (b[0].toLowerCase() === ql || b[1] === q) ? 0 : 1;
+      return ea - eb;
+    });
+    if (!out.length) { K.toast('چیزی پیدا نشد؛ برای افزودن بنویس: word = معنی'); return; }
     K.openTopic('«' + q + '»', null, fa(out.length) + ' نتیجه برای جست‌وجوی تو', out);
   }
   var vin = $('#scr-words .vinput'), lastQ = '', lastQt = 0;
@@ -591,6 +753,7 @@
     else if (hit('#h-mistakes-pill')) { stop(); startMistakesQuiz(); }
     else if (hit('#h-mistakes')) { stop(); openMistakes(); }
     else if (hit('#l-toquiz')) { stop(); startLessonQuiz(); }
+    else if (hit('#q-again')) { qkind = lastKind; qlog = []; }
     else if (hit('#h-streak')) { stop(); K.go('goal'); }
     else if (hit('#scr-words .vguide')) { stop(); startPlacement(); }
     else if (hit('#scr-words .vadd')) { stop(); K.go('colls'); }
@@ -628,7 +791,7 @@
     if (push === false) return undefined;
     var cur = $('.scr.on'), from = cur ? cur.id.replace('scr-', '') : '';
     /* leaving the quiz mid-way cancels a pending placement (v0.8.0 guard) */
-    if (from === 'quiz' && scr !== 'quiz' && placement) { placement = false; qlog = []; }
+    if (from === 'quiz' && scr !== 'quiz') { placement = false; qkind = 'quiz'; mquiz = false; qlog = []; }
     if (scr === 'learn') return startLearn(from === 'topic' ? 'topic' : from === 'level' ? 'level' : 'main') ? undefined : false;
     if (scr === 'review') return startReview() ? undefined : false;
     return undefined;
@@ -695,15 +858,18 @@
       }
       var li = lessonInfo(lv);
       txt($('#h-folder .fmeta h2'), li.title);
-      txt($('#h-folder .lesson'), 'درس ' + fa(li.no) + ' از ' + fa(li.of));
+      txt($('#h-folder .lesson'), 'درس ' + fa(li.no) + ' از ' + fa(li.of) + (li.mark ? ' ' + li.mark : ''));
       setFill($('#h-folder [data-fill]'), work / ST.goal * 100);
       txt($('#scr-home .review .rmeta b'), s.due ? 'وقت مرور رسیده' : 'مرورت به‌روزه');
       txt($('#scr-home .review .rmeta span'), s.due ? fa(s.due) + ' واژه منتظره' : 'فعلاً واژه‌ای منتظر نیست');
       /* learned total + mistakes rows (v0.8.0) */
-      txt($('#h-learned-sub'), 'تا حالا ' + faN(s.learned) + ' واژه یاد گرفتی');
+      txt($('#h-learned-sub'), 'تا حالا ' + faN(s.learned) + ' واژه یاد گرفتی · ⭐ ' + faN(ST.xp || 0) + ' XP');
       txt($('#h-learned-pill'), faN(s.learned) + ' واژه');
       var mc = mistakeCount();
-      txt($('#h-mistakes-sub'), mc ? fa(mc) + ' واژه اشتباه داشتی' : 'هنوز اشتباهی ثبت نشده');
+      var blocked = Object.keys(ST.m).some(isTickBlocker);
+      txt($('#h-mistakes-sub'), mc
+        ? fa(mc) + ' واژه اشتباه داشتی' + (blocked ? ' · تیک ❌ فقط با آزمون اشتباهات برمی‌گرده' : '')
+        : 'هنوز اشتباهی ثبت نشده');
       var mp = $('#h-mistakes-pill');
       if (mp) mp.style.display = mc ? '' : 'none';
     });
@@ -794,6 +960,13 @@
     var cur = $('.scr.on');
     if (cur && /scr-(learn|review|quiz)$/.test(cur.id)) K.go('home', false);
   });
+  /* model surface for tests (scripts/web/test_live.js) */
+  KL._t = {state: function () { return ST; }, unitMark: unitMark, currentUnit: currentUnit,
+    isTickBlocker: isTickBlocker, sm2: sm2, quizAdvance: quizAdvance, promote: promote,
+    addMistake: addMistake, addManual: addManual, quizXpAward: quizXpAward,
+    startLearn: startLearn, startLessonQuiz: startLessonQuiz,
+    startMistakesQuiz: startMistakesQuiz, sess: function () { return sess; },
+    qkind: function () { return qkind; }, streak: streak, today: today};
   refresh();
   syncRem(false);
   flushSave();
