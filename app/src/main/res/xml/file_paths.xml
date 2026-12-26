@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the in-app-update APK in cache/updates is shared, read-only,
+     with the Android package installer (AppUpdater.install). -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>
