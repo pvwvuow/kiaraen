@@ -685,32 +685,59 @@
 
   /* ── feedback ── */
   KL.toast = function (t) { K.toast(t); };
-  KL.say = function (t) {
-    var rate = RATES[ST.set.rate] || 0.95;
-    if (N && N.speak) { try { N.speak(String(t), rate); return; } catch (e) {} }
+  var sayAudio = null;
+  function sayOnline(t, rate) {
+    /* last resort when neither the native bridge nor speechSynthesis
+       exists (Android WebView has no Web Speech API): stream the
+       pronunciation; honest toast if even that fails (offline) */
     try {
-      var u = new SpeechSynthesisUtterance(t);
-      u.lang = 'en-US'; u.rate = rate;
-      speechSynthesis.cancel(); speechSynthesis.speak(u);
-    } catch (e) {}
+      if (sayAudio) { sayAudio.pause(); sayAudio = null; }
+      sayAudio = new Audio('https://translate.google.com/translate_tts' +
+        '?ie=UTF-8&client=tw-ob&tl=en&q=' + encodeURIComponent(t));
+      sayAudio.playbackRate = rate;
+      var p = sayAudio.play();
+      if (p && p.catch) p.catch(function () {
+        K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن');
+      });
+    } catch (e) { K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن'); }
+  }
+  KL.say = function (t) {
+    t = String(t || '').trim();
+    if (!t) return;
+    var rate = RATES[ST.set.rate] || 0.95;
+    if (N && N.speak) { try { N.speak(t, rate); return; } catch (e) {} }
+    if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      try {
+        var u = new SpeechSynthesisUtterance(t);
+        u.lang = 'en-US'; u.rate = rate;
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+        return;
+      } catch (e) {}
+    }
+    sayOnline(t, rate);
   };
   KL.sayQueue = function (words) {
     var rate = RATES[ST.set.rate] || 0.95;
     if (N && N.speakQueue) {
       try { N.speakQueue(JSON.stringify(words), rate); return; } catch (e) {}
     }
-    try {
-      speechSynthesis.cancel();
-      words.forEach(function (w) {
-        var u = new SpeechSynthesisUtterance(w);
-        u.lang = 'en-US'; u.rate = rate;
-        speechSynthesis.speak(u); /* queued, never cancels the previous */
-      });
-    } catch (e) {}
+    if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      try {
+        speechSynthesis.cancel();
+        words.forEach(function (w) {
+          var u = new SpeechSynthesisUtterance(w);
+          u.lang = 'en-US'; u.rate = rate;
+          speechSynthesis.speak(u); /* queued, never cancels the previous */
+        });
+        return;
+      } catch (e) {}
+    }
+    sayOnline(words.join(', '), rate);
   };
   KL.stopSay = function () {
     if (N && N.stopSpeak) { try { N.stopSpeak(); return; } catch (e) {} }
     try { speechSynthesis.cancel(); } catch (e) {}
+    if (sayAudio) { try { sayAudio.pause(); } catch (e) {} sayAudio = null; }
   };
   function fx(kind) { if (ST.set.sound && N && N.haptic) { try { N.haptic(kind); } catch (e) {} } }
   function later(msg, ms) { setTimeout(function () { K.toast(msg); }, ms || 700); }
@@ -771,7 +798,7 @@
         (unitMark(pos.book, pos.unit) ? ' ' + unitMark(pos.book, pos.unit) : '');
     }
     if (!arr.length) { K.toast('همه‌ی واژه‌ها رو دیدی! حالا وقت مروره'); return false; }
-    sess = {known: 0, coins: 0, practice: false, words: arr, unit: unit};
+    sess = {known: 0, coins: 0, practice: false, words: arr, unit: unit, graded: {}};
     setDots('#l-dots', arr.length);
     txt($('#scr-learn .shead b'), title);
     K.setLearn(arr);
@@ -782,6 +809,11 @@
      (b:0). The word becomes «learned» when its quiz is completed (onQuizDone). */
   KL.onLearn = function (w, idx, total) {
     if (!w) return;
+    /* slide mode: browsing back and re-tapping بلدم/بلد نیستم on an
+       already-graded card must not pay or log a mistake twice */
+    sess.graded = sess.graded || {};
+    if (sess.graded[w[0]]) { lastAct = ''; return; }
+    sess.graded[w[0]] = 1;
     recordActivity();
     var act = lastAct || 'know', t = today(), en = w[0], cur = ST.w[en];
     lastAct = '';

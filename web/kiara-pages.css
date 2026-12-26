@@ -904,3 +904,35 @@ html.kdark .kp-topic-hero{padding:17px}
 html.kdark .kp-ver{margin-top:16px}
 html.kdark .kp-week{padding:16px 16px 13px}
 html.kdark .kp-shelf{padding-inline-end:16px}
+
+/* ── learn slide mode (Mohammad 2026-12-26): card centred on screen,
+   swipe + explicit prev/next, speaker always on the card ── */
+.kp-flashpage{display:flex;flex-direction:column}
+.kp-flashpage [data-main]{flex:1;display:flex;flex-direction:column;
+  justify-content:center;min-height:0}
+.kp-flashpage .kp-done{margin:auto 0}
+.kp-flashpage .kp-flash{padding-bottom:84px;touch-action:pan-y;
+  will-change:transform}
+.kp-flashpage .kp-say{position:absolute;bottom:16px;left:50%;
+  transform:translateX(-50%);margin:0;z-index:2}
+.kp-flashpage .kp-say:active{transform:translateX(-50%) scale(.93)}
+html.kdark .kp-flashpage .kp-say{margin:0}
+.kp-flashnav{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;margin:0 2px 8px}
+.kp-navbtn{min-height:48px;padding:10px 20px;border-radius:999px;
+  border:1px solid var(--kp-line);background:var(--kp-card);
+  box-shadow:var(--kp-shadow);font-size:15px;font-weight:800;color:var(--kp-ink)}
+.kp-navbtn:active{transform:scale(.97)}
+.kp-navbtn:disabled{opacity:.35;box-shadow:none}
+.kp-navcount{font-size:13.5px;font-weight:800;color:var(--kp-mut)}
+.kp-slidehint{text-align:center;font-size:12px;font-weight:700;
+  color:var(--kp-mut);margin-bottom:12px}
+.kp-done-prev{margin-top:14px;width:100%}
+@keyframes kpSlideFromRight{from{transform:translateX(46px);opacity:.25}
+  to{transform:translateX(0);opacity:1}}
+@keyframes kpSlideFromLeft{from{transform:translateX(-46px);opacity:.25}
+  to{transform:translateX(0);opacity:1}}
+.kp-flash.slide-from-right{animation:kpSlideFromRight .3s ease}
+.kp-flash.slide-from-left{animation:kpSlideFromLeft .3s ease}
+.kp-navbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.kp-navbtn svg{width:17px;height:17px;flex:none}

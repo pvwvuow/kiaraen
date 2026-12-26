@@ -98,6 +98,7 @@
   /* ── learn / review: stacked flashcard, new composition ── */
   function buildFlash(id, o) {
     var el = overlay(id); if (!el) return;
+    el.classList.add('kp-flashpage');
     el.innerHTML =
       top(o.title, o.sub, o.icon) +
       '<div class="kp-flash-meta"><span class="kp-pill" data-pill>' + clay(o.pillIcon) +
@@ -111,12 +112,23 @@
             '<div class="kp-phon" data-phon></div><div class="rule"></div>' +
             '<div class="kp-hint">' + esc(o.hint) + '</div></div>' +
           '<div data-back style="display:none"><div class="kp-mean" data-mean></div>' +
-            '<div class="kp-ex" data-ex></div>' +
-            '<button class="kp-say" data-say aria-label="تلفظ">' + clay('speaker') +
-            '</button></div>' +
+            '<div class="kp-ex" data-ex></div></div>' +
+          /* speaker lives OUTSIDE front/back: pronunciation must be
+             reachable before flipping, not only on the meaning side */
+          '<button class="kp-say" data-say aria-label="پخش تلفظ">' + clay('speaker') +
+          '</button>' +
         '</div></div>' +
         '<div class="kp-segs" data-segs></div>' +
         (o.count ? '<div class="kp-countline" data-count></div>' : '') +
+        (o.nav ?
+          '<div class="kp-flashnav">' +
+            '<button class="kp-navbtn" data-prev aria-label="واژه قبلی">' +
+              '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg> قبلی</button>' +
+            '<span class="kp-navcount" data-navcount></span>' +
+            '<button class="kp-navbtn" data-next aria-label="واژه بعدی">بعدی ' +
+              '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="m15 5-7 7 7 7"/></svg></button>' +
+          '</div>' +
+          '<div class="kp-slidehint">کارت را بکش: راست = قبلی، چپ = بعدی</div>' : '') +
         '<div class="kp-btnrow">' +
           '<button class="kp-btn" data-ok>' + clay(o.okIcon) + esc(o.ok) + '</button>' +
           '<button class="kp-btn alt" data-later>' + clay(o.laterIcon) + esc(o.later) +
@@ -128,24 +140,95 @@
         '<div class="kp-btnrow">' +
           '<button class="kp-btn" data-done-a>' + clay('cards') + esc(o.doneA) + '</button>' +
           '<button class="kp-btn alt" data-done-b>' + clay('home') + esc(o.doneB) +
-          '</button></div></div>';
+          '</button></div>' +
+        (o.nav ? '<button class="kp-navbtn kp-done-prev" data-prev>برگرد به کارت قبلی</button>' : '') +
+        '</div>';
     wireTop(el);
     var scr = document.getElementById('scr-' + id);
-    $('[data-card]', el).addEventListener('click', function () {
+    var cardEl = $('[data-card]', el);
+    var suppressFlip = false;
+    function slideAnim(dir) {
+      cardEl.classList.remove('slide-from-right', 'slide-from-left');
+      void cardEl.offsetWidth; /* restart the animation */
+      cardEl.classList.add(dir > 0 ? 'slide-from-right' : 'slide-from-left');
+      setTimeout(function () {
+        cardEl.classList.remove('slide-from-right', 'slide-from-left');
+      }, 340);
+    }
+    function goPrev() {
+      if (window.KIARA && KIARA.learnPrev && KIARA.learnPrev()) {
+        slideAnim(1); if (el._sync) el._sync();
+      }
+    }
+    function goNext() {
+      /* browsing forward over already-graded cards never re-grades;
+         at the frontier «بعدی» is the «بلدم» advance */
+      if (window.KIARA && KIARA.learnNextBrowse && KIARA.learnNextBrowse()) {
+        slideAnim(-1); if (el._sync) el._sync(); return;
+      }
+      clickEl(document.getElementById(o.okId));
+      slideAnim(-1);
+    }
+    cardEl.addEventListener('click', function () {
+      if (suppressFlip) { suppressFlip = false; return; }
       clickEl(document.getElementById(o.cardId));
     });
-    $('[data-card]', el).addEventListener('keydown', function (e) {
+    cardEl.addEventListener('keydown', function (e) {
       if (e.target !== this) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault(); clickEl(document.getElementById(o.cardId));
-      }
+      } else if (o.nav && e.key === 'ArrowRight') { e.preventDefault(); goPrev(); }
+      else if (o.nav && e.key === 'ArrowLeft') { e.preventDefault(); goNext(); }
     });
+    if (o.nav) {
+      /* slide/swipe: drag follows the finger, release past the
+         threshold changes card (right = previous, left = next in RTL) */
+      var dragX = null, dragY = null, dragDx = 0;
+      cardEl.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('button')) return;
+        dragX = e.clientX; dragY = e.clientY; dragDx = 0;
+        try { cardEl.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      cardEl.addEventListener('pointermove', function (e) {
+        if (dragX == null) return;
+        dragDx = e.clientX - dragX;
+        if (Math.abs(dragDx) > Math.abs(e.clientY - dragY) && Math.abs(dragDx) > 8) {
+          cardEl.style.transform = 'translateX(' + dragDx + 'px) rotate(' +
+            (dragDx / 28) + 'deg)';
+          cardEl.style.transition = 'none';
+        }
+      });
+      function endDrag() {
+        if (dragX == null) return;
+        var dx = dragDx; dragX = null; dragDx = 0;
+        cardEl.style.transition = 'transform .22s ease';
+        cardEl.style.transform = '';
+        setTimeout(function () { cardEl.style.transition = ''; }, 240);
+        if (Math.abs(dx) >= 55) {
+          suppressFlip = true;
+          if (dx > 0) goPrev(); else goNext();
+        }
+      }
+      cardEl.addEventListener('pointerup', endDrag);
+      cardEl.addEventListener('pointercancel', endDrag);
+      $$('[data-prev]', el).forEach(function (b) {
+        b.addEventListener('click', goPrev);
+      });
+      var nextBtn = $('[data-next]', el);
+      if (nextBtn) nextBtn.addEventListener('click', goNext);
+    }
     var bm = $('[data-bm]', el);
     if (bm) bm.addEventListener('click', function (e) {
       e.stopPropagation(); clickEl(document.getElementById('l-bm'));
     });
     $('[data-say]', el).addEventListener('click', function (e) {
-      e.stopPropagation(); clickEl($('.spk', scr));
+      e.stopPropagation();
+      /* speak the visible word through the live layer (native bridge
+         first). The old proxy click hit the prototype's speechSynthesis
+         -only say(), which is silent inside Android WebView. */
+      var w = txt($('[data-word]', el)) || txt(document.getElementById(o.wordId));
+      if (w && window.KL && KL.say) KL.say(w);
+      else clickEl($('.spk', scr));
     });
     /* double-tap lock: the second tap would land on the NEXT card's
        button and credit a word never seen */
@@ -198,6 +281,16 @@
         segs.children[i].className = d.classList.contains('on') ? 'on' : '';
       });
       if (o.count) setText(el, '[data-count]', txt(document.getElementById('r-count')));
+      if (o.nav && window.KIARA && KIARA.learnNavState) {
+        var ns = KIARA.learnNavState();
+        setText(el, '[data-navcount]',
+          'کارت ' + fa(Math.min(ns.index + 1, ns.total)) + ' از ' + fa(ns.total));
+        $$('[data-prev]', el).forEach(function (b) {
+          b.disabled = !ns.done && ns.index <= 0;
+        });
+        var nb = $('[data-next]', el);
+        if (nb) nb.disabled = !!ns.done;
+      }
       var done = o.doneId && document.getElementById(o.doneId);
       var isDone = !!(done && done.classList.contains('on'));
       $('[data-main]', el).style.display = isDone ? 'none' : '';
@@ -210,7 +303,7 @@
   }
   function buildLearn() {
     buildFlash('learn', {
-      title: 'یادگیری', sub: '', icon: 'book', pillIcon: 'cards', bookmark: true,
+      title: 'یادگیری', sub: '', icon: 'book', pillIcon: 'cards', bookmark: true, nav: true,
       hint: 'برای دیدن معنی، کارت را لمس کن', ok: 'بلدم', okIcon: 'check',
       later: 'بلد نیستم', laterIcon: 'clock', doneA: 'آزمون سریع', doneB: 'بازگشت',
       cardId: 'l-fcard', wordId: 'l-word', phonId: 'l-phon', meanId: 'l-mean',

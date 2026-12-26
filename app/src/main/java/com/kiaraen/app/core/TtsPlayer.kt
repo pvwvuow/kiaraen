@@ -1,13 +1,19 @@
 package com.kiaraen.app.core
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
  * Tiny TextToSpeech wrapper for the «بلندگو» buttons and listening mode.
- * Initialized lazily on first use; a missing/failed engine is silently ignored
- * (every call is guarded) so learning never breaks on TTS-less devices.
+ * Initialized lazily on first use. A missing/failed engine or a missing
+ * English voice pack (Mohammad's phone, 2026-12-26: speaker tapped, total
+ * silence) falls back to streaming the pronunciation online instead of
+ * staying silent; only a fully offline TTS-less device gets no audio.
  * Persian device locale is kept for Persian strings, English (US) for words.
  *
  * A tap that lands while the engine is still warming up is queued (latest
@@ -20,6 +26,9 @@ object TtsPlayer {
 
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ready = false
+    @Volatile private var appContext: Context? = null
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var lastEnglish: Pair<String, String>? = null
 
     // Guarded by synchronized(this): the one utterance waiting for init.
     private var pending: Triple<String, Locale, String>? = null
@@ -40,6 +49,7 @@ object TtsPlayer {
     /** Read-aloud queue: words play one after another (QUEUE_ADD), never
      *  flushing the previous word mid-syllable. */
     fun speakQueue(context: Context, words: List<String>, rate: String = "normal") {
+        appContext = context.applicationContext
         val clean = words.map { it.trim() }.filter { it.isNotEmpty() }
         if (clean.isEmpty()) return
         val engine = runCatching { obtain(context) }.getOrNull()
@@ -56,9 +66,55 @@ object TtsPlayer {
     fun stop() {
         synchronized(this) { pending = null }
         runCatching { tts?.stop() }
+        stopOnline()
+    }
+
+    private fun stopOnline() {
+        val p = player
+        player = null
+        runCatching { p?.stop() }
+        runCatching { p?.release() }
+    }
+
+    /** Streamed pronunciation when the device TTS cannot speak English. */
+    private fun speakOnline(text: String, rate: String) {
+        val ctx = appContext ?: return
+        stopOnline()
+        runCatching {
+            val url = "https://translate.google.com/translate_tts" +
+                "?ie=UTF-8&client=tw-ob&tl=en&q=" + Uri.encode(text.take(180))
+            val mp = MediaPlayer()
+            player = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            mp.setDataSource(ctx, Uri.parse(url), mapOf("User-Agent" to "Mozilla/5.0"))
+            mp.setOnPreparedListener { m ->
+                runCatching {
+                    m.playbackParams = m.playbackParams.setSpeed(
+                        when (rate) {
+                            "slow" -> 0.7f
+                            "fast" -> 1.3f
+                            else -> 0.95f
+                        },
+                    )
+                }
+                runCatching { m.start() }
+            }
+            mp.setOnCompletionListener { if (player === it) stopOnline() }
+            mp.setOnErrorListener { m, _, _ ->
+                if (player === m) stopOnline()
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure { stopOnline() }
     }
 
     private fun speak(context: Context, text: String, locale: Locale, rate: String) {
+        appContext = context.applicationContext
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val engine = runCatching { obtain(context) }.getOrNull()
@@ -84,14 +140,18 @@ object TtsPlayer {
     }
 
     private fun speakWith(engine: TextToSpeech, text: String, locale: Locale, rate: String, flush: Boolean = true) {
-        runCatching {
-            // A missing voice pack (common for en-US / fa-IR) must not leave
-            // the previous language in charge silently: fall back to the
-            // device default voice, which at least reads the word aloud.
+        if (locale.language == "en") lastEnglish = text to rate
+        val ok = runCatching {
+            // A missing English voice pack must not read the word with a
+            // Persian voice or stay silent: stream the pronunciation.
             val lang = engine.setLanguage(locale)
             if (lang == TextToSpeech.LANG_MISSING_DATA ||
                 lang == TextToSpeech.LANG_NOT_SUPPORTED
             ) {
+                if (locale.language == "en") {
+                    speakOnline(text, rate)
+                    return
+                }
                 engine.language = Locale.getDefault()
             }
             engine.setSpeechRate(
@@ -108,6 +168,9 @@ object TtsPlayer {
             val max = TextToSpeech.getMaxSpeechInputLength()
             val spoken = if (max > 0 && text.length > max) text.take(max) else text
             engine.speak(spoken, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "kiara")
+        }.getOrNull()
+        if (ok == TextToSpeech.ERROR && locale.language == "en") {
+            speakOnline(text, rate)
         }
     }
 
@@ -120,9 +183,11 @@ object TtsPlayer {
             pending = null
         }
         runCatching { engine?.stop(); engine?.shutdown() }
+        stopOnline()
     }
 
     private fun obtain(context: Context): TextToSpeech? {
+        appContext = context.applicationContext
         synchronized(this) {
             val current = tts
             if (current != null) return if (ready) current else null
@@ -142,12 +207,29 @@ object TtsPlayer {
                         } else {
                             tts = null
                             ready = false
+                            flush = pending /* spoken online below */
                         }
                         pending = null
                     }
                 }
                 if (status != TextToSpeech.SUCCESS) {
                     runCatching { engine?.shutdown() }
+                    val queued = flush
+                    if (queued != null && queued.second.language == "en") {
+                        speakOnline(queued.first, queued.third)
+                    }
+                } else runCatching {
+                    engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {}
+                        @Deprecated("deprecated in API 21")
+                        override fun onError(utteranceId: String?) {
+                            lastEnglish?.let { speakOnline(it.first, it.second) }
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            lastEnglish?.let { speakOnline(it.first, it.second) }
+                        }
+                    })
                 }
                 val queued = flush
                 val target = flushEngine

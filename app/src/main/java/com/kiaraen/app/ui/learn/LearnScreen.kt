@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -118,6 +118,10 @@ fun LearnScreen(
     var title by remember { mutableStateOf("یادگیری") }
     var cards by remember { mutableStateOf<List<WordEntity>>(emptyList()) }
     var index by remember { mutableIntStateOf(0) }
+    // slide mode: furthest card reached + cards already graded, so
+    // browsing back/forward never re-grades or re-pays a card
+    var frontier by remember { mutableIntStateOf(0) }
+    var gradedIds by remember { mutableStateOf(setOf<Long>()) }
     var flipped by remember { mutableStateOf(false) }
     var knownCount by remember { mutableIntStateOf(0) }
     var sessionCoins by remember { mutableIntStateOf(0) }
@@ -201,6 +205,14 @@ fun LearnScreen(
            stale click must not grade (and skip) the next, unseen card. */
         if (expectedIndex != index) return
         val card = cards.getOrNull(index) ?: return
+        if (card.id in gradedIds) {
+            // slide back then forward again: browse only, no second grade
+            flipped = false
+            index++
+            if (index > frontier) frontier = index
+            return
+        }
+        gradedIds = gradedIds + card.id
         answerFeedback(view, knew, soundsOn)
         val isNewKnown = knew && card.id !in seenWordIds
         if (knew) knownCount++
@@ -233,13 +245,29 @@ fun LearnScreen(
             scope.launch { runCatching { SyncWorker.enqueueOneShot(context) } }
         }
         index++
+        if (index > frontier) frontier = index
+    }
+
+    fun goPrev() {
+        if (index <= 0) return
+        flipped = false
+        index--
+    }
+
+    fun goNext() {
+        if (index < frontier && index + 1 < cards.size) {
+            flipped = false
+            index++
+        } else {
+            grade(true, index) // frontier: «بعدی» is the «بلدم» advance
+        }
     }
 
     Column(
-        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+        Column(Modifier.stageColumn().fillMaxSize().padding(horizontal = 20.dp)) {
             SunnyHeader(
                 title = title,
                 subtitle = when (mode) {
@@ -272,6 +300,7 @@ fun LearnScreen(
                         total = cards.size,
                         coins = sessionCoins,
                         onBack = onExit,
+                        onPrev = { flipped = false; index = cards.size - 1 },
                         onQuiz = {
                             val pending = lastGradeWrite
                             val target = lessonId?.let(::lessonQuizRef)
@@ -307,7 +336,25 @@ fun LearnScreen(
                     Spacer(Modifier.height(10.dp))
                     RailProgress(done = index, total = cards.size)
 
-                    Spacer(Modifier.height(18.dp))
+                    /* card centred on screen (Mohammad): equal spacers
+                       above/below the card + controls group */
+                    Spacer(Modifier.weight(1f))
+                    var dragX by remember(index) { mutableStateOf(0f) }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { translationX = dragX; rotationZ = dragX / 60f }
+                            .pointerInput(index) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val dx = dragX
+                                        dragX = 0f
+                                        if (dx > 90f) goPrev() else if (dx < -90f) goNext()
+                                    },
+                                    onDragCancel = { dragX = 0f },
+                                ) { _, amount -> dragX += amount }
+                            },
+                    ) {
                     WordStage(
                         word = card.word,
                         pos = card.pos,
@@ -347,8 +394,34 @@ fun LearnScreen(
                             }
                         },
                     )
-
-                    Spacer(Modifier.height(22.dp))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BigAction(
+                            text = "› قبلی",
+                            onClick = { goPrev() },
+                            filled = false,
+                            enabled = index > 0,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "کارت ${faNum(index + 1)} از ${faNum(cards.size)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Muted,
+                        )
+                        BigAction(
+                            text = "بعدی ‹",
+                            onClick = { goNext() },
+                            filled = false,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                     if (flipped) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             BigAction(
@@ -373,7 +446,7 @@ fun LearnScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -581,7 +654,14 @@ private fun WordStage(
 
 /** Session end — trophy arch, coin count on the sheet, quiz dock. */
 @Composable
-private fun EndStage(learned: Int, total: Int, coins: Int, onBack: () -> Unit, onQuiz: () -> Unit) {
+private fun EndStage(
+    learned: Int,
+    total: Int,
+    coins: Int,
+    onBack: () -> Unit,
+    onPrev: () -> Unit,
+    onQuiz: () -> Unit,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ArchPanel {
             Column(
@@ -644,6 +724,13 @@ private fun EndStage(learned: Int, total: Int, coins: Int, onBack: () -> Unit, o
                     modifier = Modifier.weight(1f),
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            BigAction(
+                text = "› برگرد به کارت قبلی",
+                onClick = onPrev,
+                filled = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
