@@ -6,6 +6,7 @@ import com.russhwolf.settings.SharedPreferencesSettings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.gotrue.Auth
+import io.github.jan.supabase.gotrue.FlowType
 import io.github.jan.supabase.gotrue.SettingsCodeVerifierCache
 import io.github.jan.supabase.gotrue.SettingsSessionManager
 import io.github.jan.supabase.gotrue.user.UserSession
@@ -67,6 +68,11 @@ object SupabaseProvider {
                 sessionStore = manager
                 sessionManager = manager
                 codeVerifierCache = SettingsCodeVerifierCache(settings)
+                // Google OAuth (native fallback UI): PKCE + deeplink return.
+                // The web UI runs its own PKCE against kiaraen://auth/callback.
+                flowType = FlowType.PKCE
+                scheme = "kiaraen"
+                host = "auth"
             }
             install(Postgrest)
             install(Storage)
@@ -78,6 +84,26 @@ object SupabaseProvider {
      * (yet) marked it Authenticated — cold start, or offline when the token
      * refresh failed. Lets a signed-in user keep using their own data offline.
      */
-    suspend fun storedSession(): UserSession? =
-        if (!isConfigured) null else runCatching { sessionStore?.loadSession() }.getOrNull()
+    suspend fun storedSession(): UserSession? {
+        if (!isConfigured) return null
+        val session = runCatching { sessionStore?.loadSession() }.getOrNull() ?: return null
+        // an expired access token must not keep presenting as signed-in
+        // forever when refresh keeps failing (offline/revoked): identity
+        // falls back to guest/local until a real session is restored.
+        return session.takeIf { jwtNotExpired(it.accessToken) }
+    }
+
+    /** exp claim check without trusting the token for anything else. */
+    private fun jwtNotExpired(token: String): Boolean = runCatching {
+        val payload = token.split(".").getOrNull(1) ?: return false
+        val json = String(
+            android.util.Base64.decode(
+                payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING,
+            ),
+            Charsets.UTF_8,
+        )
+        val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(json)
+            ?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        exp > System.currentTimeMillis() / 1000
+    }.getOrDefault(false)
 }

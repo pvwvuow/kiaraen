@@ -10,7 +10,9 @@ import com.kiaraen.app.data.repository.AuthRepository
 import com.kiaraen.app.data.repository.ContentRepository
 import com.kiaraen.app.data.repository.ProgressRepository
 import com.kiaraen.app.data.sync.SyncEngine
-import com.kiaraen.app.data.sync.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual dependency graph (Google's recommended lightweight pattern for apps
@@ -19,6 +21,11 @@ import com.kiaraen.app.data.sync.SyncWorker
  * stays mechanical.
  */
 class AppContainer(context: Context) {
+
+    /** Fire-and-forget persistence writes: rememberCoroutineScope() is
+        cancelled when a screen leaves composition, so a grade/quiz-finish
+        write launched there died if the user exited fast. */
+    val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: KiaraDatabase = KiaraDatabase.get(context)
 

@@ -29,21 +29,29 @@ object SrsLite {
      * @param grade  true = correct/easy, false = wrong/again
      */
     fun next(state: State, grade: Boolean, nowEpochMs: Long): State {
+        // Pulled/corrupt rows can carry interval 0 with reps >= 4 or a
+        // NaN ease: interval 0/NaN made the word due immediately forever.
+        val safeEase = if (state.easeFactor.isFinite()) {
+            state.easeFactor.coerceIn(1.3f, 3.0f)
+        } else {
+            2.5f
+        }
         return if (grade) {
-            val reps = state.repetitions + 1
+            val reps = state.repetitions.coerceAtLeast(0) + 1
             val interval = when {
                 reps == 1 -> 1f
                 reps == 2 -> 3f
                 reps == 3 -> 7f
-                else -> (state.intervalDays * state.easeFactor).coerceAtMost(MAX_INTERVAL)
+                else -> (state.intervalDays.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f)
+                    .times(safeEase).coerceIn(1f, MAX_INTERVAL)
             }
-            val ease = (state.easeFactor + 0.05f).coerceAtMost(3.0f)
+            val ease = (safeEase + 0.05f).coerceAtMost(3.0f)
             // 4 consecutive correct answers promote a word to mastered
             // (matches the tested contract in SrsLiteTest).
             val status = if (reps >= 4) "mastered" else "review"
             State(status, ease, interval, reps, nowEpochMs + (interval * DAY_MS).toLong())
         } else {
-            val ease = (state.easeFactor - 0.2f).coerceAtLeast(1.3f)
+            val ease = (safeEase - 0.2f).coerceAtLeast(1.3f)
             State("learning", ease, 1f, 0, nowEpochMs + DAY_MS)
         }
     }

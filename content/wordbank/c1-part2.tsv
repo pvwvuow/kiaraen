@@ -32,7 +32,6 @@ credibility|n|اعتبار گفتاری
 reputation|n|اعتبار اجتماعی
 prestige|n|اعتبار جایگاه
 status|n|جایگاه
-hierarchy abstract|n|سلسله‌مراتب مفهومی
 magnitude|n|بزرگی
 dimension|n|بُعد
 scale|n|مقیاس
@@ -43,7 +42,7 @@ extent|n|میزان
 intensity|n|شدت
 frequency|n|بسامد
 duration|n|مدت
-momentum|n|شتاب حرکت
+momentum|n|تکانه؛ مومنتوم
 velocity|n|سرعت برداری
 capacity|n|ظرفیت
 potential|n|پتانسیل
@@ -100,14 +99,13 @@ administrative|adj|اداری
 judicial|adj|قضایی
 legislative|adj|مقننه
 executive power|n|قوه اجرایی
-statute law|n|اساسنامه
 decree|n|فرمان
 executive order|n|فرمان اجرایی
 mandate|n|مأموریت رسمی
 incumbent|n|شاغل فعلی مقام
 successor|n|جانشین
 predecessor|n|پیشین
-term office|n|دوره تصدی
+term of office|n|دورهٔ تصدی
 impeachment|n|استیضاح
 coup|n|کودتا
 uprising|n|شورش

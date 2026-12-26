@@ -2,6 +2,7 @@ package com.kiaraen.app.data.remote
 
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 
 /**
  * Progress push/pull. All requests carry the user's JWT automatically
@@ -27,10 +28,52 @@ class ProgressRemoteDataSource(private val client: SupabaseClient) {
         client.from("quiz_attempts").upsert(rows, onConflict = "user_id,client_event_id", ignoreDuplicates = true)
     }
 
-    suspend fun pullProgress(userId: String): List<ProgressDto> =
-        client.from("user_word_progress")
-            .select { filter { eq("user_id", userId) } }
-            .decodeList()
+    /* PostgREST caps every response at max_rows=1000 with no hint that more
+       exist — page with a stable order until a short page comes back, or a
+       user past 1000 progressed words silently loses the rest on a new
+       device (the pack has 7,531 words). */
+    suspend fun pullProgress(userId: String): List<ProgressDto> {
+        val all = mutableListOf<ProgressDto>()
+        var from = 0L
+        while (true) {
+            val page = client.from("user_word_progress")
+                .select {
+                    filter { eq("user_id", userId) }
+                    order("word_id", Order.ASCENDING)
+                    range(from, from + PAGE - 1)
+                }
+                .decodeList<ProgressDto>()
+            all += page
+            if (page.size < PAGE) break
+            from += PAGE
+        }
+        return all
+    }
+
+    private companion object { const val PAGE = 1000 }
+
+    /* Only lesson attempts are pulled: they are the tick truth on a fresh
+       device (ordinary attempts stay push-only history). */
+    suspend fun pullLessonAttempts(userId: String): List<QuizAttemptDto> {
+        val all = mutableListOf<QuizAttemptDto>()
+        var from = 0L
+        while (true) {
+            val page = client.from("quiz_attempts")
+                .select {
+                    filter {
+                        eq("user_id", userId)
+                        like("quiz_ref", "lesson:%")
+                    }
+                    order("created_at", Order.ASCENDING)
+                    range(from, from + PAGE - 1)
+                }
+                .decodeList<QuizAttemptDto>()
+            all += page
+            if (page.size < PAGE) break
+            from += PAGE
+        }
+        return all
+    }
 
     suspend fun pullStats(userId: String): UserStatsDto? =
         client.from("user_stats")

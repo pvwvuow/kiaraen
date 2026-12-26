@@ -12,7 +12,6 @@ scoop|n|خبر دست‌اول
 exclusive|n|خبر انحصاری
 lead story|n|خبر اصلی
 breaking news|n|خبر فوری
-deadline press|n|مهلت تحویل خبر
 fact-checking|n|راستی‌آزمایی خبر
 misinformation|n|دروغ‌پراکنی
 disinformation|n|تبلیغ دروغ
@@ -30,10 +29,10 @@ news outlet|n|رسانه خبری
 coverage|n|پوشش خبری
 soundbite|n|نقل کوتاه
 newsroom|n|اتاق خبر
-archive press|n|بایگانی رسانه
+archive|n|بایگانی
 broadcast journalism|n|ژورنالیسم رادیویی‌تلویزیونی
 infotainment|n|خبر سرگرم‌کننده
-#law|حقوق و اقتصاد|a-coin|16
+#law|حقوق و اقتصاد|a-coin|
 jurisprudence|n|فقه حقوقی
 constitutional law|n|حقوق اساسی
 criminal law|n|حقوق جزا
@@ -41,12 +40,11 @@ civil law|n|حقوق مدنی
 commercial law|n|حقوق تجارت
 international law|n|حقوق بین‌الملل
 human rights|n|حقوق بشر
-intellectual law|n|قانون مالکیت
+intellectual property law|n|حقوق مالکیت فکری
 statutory|adj|قانونی
 case law|n|رویه قضایی
 precedent|n|رویه پیشین
 due process|n|رویه قانونی برخورد
-liability law|n|مسئولیت حقوقی
 indemnity|n|خسارت‌زدایی
 compensation|n|جبران خسارت
 damages|n|خسارت پرداختی

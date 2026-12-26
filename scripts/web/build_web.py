@@ -9,6 +9,7 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ TYPES = {
     "application/x-font-ttf": "ttf",
 }
 URI = re.compile(r"data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)")
-SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-live.js")
+SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-mascot.webp", "kiara-head.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "privacy.html")
 
 
 def supabase_cfg() -> dict:
@@ -28,6 +29,7 @@ def supabase_cfg() -> dict:
     import os
     url = os.environ.get("KIARA_URL", "").strip()
     anon = os.environ.get("KIARA_ANON", "").strip()
+    bot = os.environ.get("KIARA_BOT", "").strip()
     lp = ROOT / "local.properties"
     if lp.is_file():
         for line in lp.read_text(encoding="utf-8").splitlines():
@@ -39,7 +41,11 @@ def supabase_cfg() -> dict:
                 url = v
             elif k == "kiara.supabase.anonKey" and not anon:
                 anon = v
-    return {"url": url, "anon": anon}
+            elif k == "kiara.bot.url" and not bot:
+                bot = v
+    if not bot:
+        bot = "https://kiara-vocab-bot.stagmusic4.workers.dev"
+    return {"url": url, "anon": anon, "bot": bot}
 
 
 def main() -> int:
@@ -49,13 +55,23 @@ def main() -> int:
         print("web/kiara-app.html not found")
         return 1
     dest = out / "web"
+    # clean like Gradle's deleteRecursively: stale media/icons in a reused
+    # preview dir mask assets that went missing from web/
+    if dest.exists():
+        shutil.rmtree(dest)
     (dest / "m").mkdir(parents=True, exist_ok=True)
     html = page.read_text(encoding="utf-8").replace("\r\n", "\n")
     for p in json.loads((WEB / "patches.json").read_text(encoding="utf-8")):
+        if p.get("all"):
+            if p["find"] not in html:
+                print(f"error: hook '{p['name']}' not found in kiara-app.html")
+                return 1
+            html = html.replace(p["find"], p["replace"])
+            continue
         at = html.find(p["find"])
         if at < 0:
-            print(f"warning: hook '{p['name']}' not found (skipped)")
-            continue
+            print(f"error: hook '{p['name']}' not found in kiara-app.html")
+            return 1
         html = html[:at] + p["replace"] + html[at + len(p["find"]):]
     names: dict[str, str] = {}
 
@@ -74,7 +90,7 @@ def main() -> int:
     html = URI.sub(unpack, html)
     cfg = supabase_cfg()
     esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')
-    cfg_js = ("window.KIARA_CFG={url:\"%s\",anon:\"%s\"};" % (esc(cfg["url"]), esc(cfg["anon"]))
+    cfg_js = ("window.KIARA_CFG={url:\"%s\",anon:\"%s\",bot:\"%s\"};" % (esc(cfg["url"]), esc(cfg["anon"]), esc(cfg["bot"]))
               if cfg["url"] and cfg["anon"] else "")
     head = ("<script>" + cfg_js + "</script>\n"
             "<script>try{var d=localStorage.getItem('kiara.dark');"
@@ -82,15 +98,29 @@ def main() -> int:
             "if(d==='1')document.documentElement.classList.add('kdark')}catch(e){}</script>\n"
             '<link rel="stylesheet" href="kiara-shell.css">\n'
             '<link rel="stylesheet" href="kiara-dark.css">\n'
+            '<link rel="stylesheet" href="kiara-home.css">\n'
+            '<link rel="stylesheet" href="kiara-pages.css">\n'
             '<script src="kiara-fit.js"></script>\n')
     html = html.replace("</head>", head + "</head>", 1)
-    tail = '<script src="kiara-auth.js"></script>\n<script src="kiara-live.js"></script>\n'
+    tail = ('<script src="kiara-auth.js"></script>\n'
+            '<script src="kiara-curriculum.js"></script>\n'
+            '<script src="kiara-live.js"></script>\n'
+            '<script src="kiara-home.js"></script>\n'
+            '<script src="kiara-pages.js"></script>\n')
     end = html.rfind("</body>")
     html = html[:end] + tail + html[end:] if end >= 0 else html + tail
     (dest / "index.html").write_text(html, encoding="utf-8")
     for n in SHELL:
-        if (WEB / n).is_file():
-            (dest / n).write_bytes((WEB / n).read_bytes())
+        if not (WEB / n).is_file():
+            print(f"error: shell file '{n}' missing from web/")
+            return 1
+        (dest / n).write_bytes((WEB / n).read_bytes())
+    icons = WEB / "icons"  # soft 3D clay icons (kiara-home.js)
+    if icons.is_dir():
+        (dest / "icons").mkdir(exist_ok=True)
+        for f in icons.iterdir():
+            if f.is_file():
+                (dest / "icons" / f.name).write_bytes(f.read_bytes())
     print(f"{len(html) // 1024} KB page, {len(names)} media files -> {dest}")
     return 0
 

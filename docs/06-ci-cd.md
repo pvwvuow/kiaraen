@@ -14,7 +14,7 @@
 ```bash
 # 1) Supabase: پروژه بساز، سپس:
 supabase link --project-ref <ref>
-supabase db push                    # مایگریشن‌ها 00001..00005
+supabase db push                    # مایگریشن‌ها 00001..00008
 # 2) محتوا:
 export SUPABASE_URL=... SUPABASE_SERVICE_KEY=...
 python3 scripts/load_content_supabase.py

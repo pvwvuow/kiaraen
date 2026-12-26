@@ -8,7 +8,6 @@ sue|v|شکایت قانونی کردن
 plead|v|ادعا کردن در دادگاه
 appeal|n|درخواست تجدیدنظر
 bail|n|وثیقه
-probation law|n|حبس تعزیری
 parole|n|آزادی مشروط
 conviction|n|محکومیت
 acquittal|n|تبرئه
@@ -39,9 +38,9 @@ handcuffs|n|دستبند پلیسی
 jail|n|زندان
 prison|n|زندان
 inmate|n|زندانی
-sentence prison|n|حکم زندان
+prison sentence|n|حکم زندان
 parole officer|n|ناظر آزادی مشروط
-#mkt|بازاریابی و رسانه|headphones|1
+#mkt|بازاریابی و رسانه|headphones|2
 marketing|n|بازاریابی
 advertising|n|تبلیغات
 advertisement|n|آگهی
@@ -73,7 +72,6 @@ press release|n|بیانیه مطبوعاتی
 media coverage|n|پوشش رسانه‌ای
 viral|adj|وایرال
 buzz|n|هیجان رسانه‌ای
-campaign|n|کمپین تبلیغاتی
 digital marketing|n|بازاریابی دیجیتال
 search optimization|n|بهینه‌سازی جست‌وجو
 email marketing|n|بازاریابی ایمیلی
@@ -81,7 +79,7 @@ content creation|n|تولید محتوا
 user engagement|n|تعامل کاربر
 analytics|n|تحلیل داده‌ها
 metrics|n|شاخص‌ها
-click-through|n|نرخ کلیک
+click-through rate|n|نرخ کلیک
 #med|پزشکی و بدن|g-heart|8
 anatomy|n|کالبدشناسی
 physiology|n|فیزیولوژی
@@ -89,7 +87,6 @@ immune response|n|پاسخ ایمنی
 antibody|n|پادتن
 pathogen|n|عامل بیماری‌زا
 bacteria|n|باکتری
-virus|n|ویروس
 fungus|n|قارچ
 parasite|n|انگل
 epidemic|n|بیماری همه‌گیر
@@ -117,14 +114,13 @@ medication|n|دارو درمانی
 supplement|n|مکمل
 placebo|n|دارونما
 clinical trial|n|آزمایش بالینی
-dosage intake|n|دوز مصرف
 withdrawal|n|علائم ترک
 addiction|n|اعتیاد
 relapse|n|بازگشت بیماری
 recovery|n|بهبودی
 prognosis|n|پیش‌آگهی
 #tech|فناوری و دیجیتال|a-eye|10
-innovation tech|n|نوآوری فناوری
+technological innovation|n|نوآوری فناورانه
 automation|n|اتوماسیون
 robotics|n|رباتیک
 cybersecurity|n|امنیت سایبری
@@ -136,7 +132,7 @@ voice assistant|n|دستیار صوتی
 chatbot|n|چت‌بات
 big data|n|کلان‌داده
 data mining|n|داده‌کاوی
-machine algorithm|n|الگوریتم یادگیری
+machine learning algorithm|n|الگوریتم یادگیری ماشین
 neural network|n|شبکه عصبی
 deep learning|n|یادگیری عمیق
 predictive|adj|پیش‌بینانه
@@ -152,7 +148,7 @@ backend|n|بک‌اند
 database|n|پایگاه داده
 query|n|کوئری
 encryption key|n|کلید رمزنگاری
-two-factor|n|تأیید دومرحله‌ای
+two-factor authentication|n|تأیید دومرحله‌ای
 5g network|n|شبکه ۵ جی
 satellite|n|ماهواره
 aerospace|n|هوانوردی و فضا

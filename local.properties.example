@@ -1,5 +1,5 @@
 # Copy this file to `local.properties` (it is gitignored — never committed) and
-# paste your own project values from:
+# Kiara project URL is prefilled (public); paste only the publishable key from:
 #   Supabase Dashboard → Project Settings → API Keys
 #
 #   Project URL        →  kiara.supabase.url
@@ -12,8 +12,12 @@
 # NEVER put the service_role key in this file or anywhere in the app.
 # Leave both values empty to build the app in guest/offline mode.
 
-kiara.supabase.url=https://YOUR-PROJECT-REF.supabase.co
+kiara.supabase.url=https://nuoqdzgujochjdmeztxv.supabase.co
 kiara.supabase.anonKey=sb_publishable_YOUR-PUBLISHABLE-KEY
 
 # Also keep your Android SDK path here (Android Studio writes it automatically):
 # sdk.dir=/path/to/android-sdk
+
+# Optional: @kiaraENbot Worker base URL for Telegram login/link + bot sync.
+# Default is the production Worker; override only for a test bot.
+# kiara.bot.url=https://kiara-vocab-bot.stagmusic4.workers.dev

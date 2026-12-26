@@ -37,4 +37,28 @@ object StreakCalculator {
         }
         return Streaks(current, longest)
     }
+
+    /**
+     * Current streak when a cached/pulled streak may know days this
+     * device's log does not (cross-device pull has no review_log behind
+     * it). [anchorDay] is the cached row's last-activity day.
+     *
+     * The anchor must survive its own extension: pulled 20 ending
+     * yesterday + first local activity today = 21, and the NEXT
+     * recompute the same day (anchor now today, local run = 1) must
+     * still read 21 — requiring anchor > newest local day collapsed it
+     * back to the local run on the second refresh. A dead anchor
+     * (before yesterday) never resurrects: the local run decides.
+     */
+    fun currentWithAnchor(
+        cachedStreak: Int,
+        anchorDay: Long?,
+        activeDays: Set<Long>,
+        today: Long,
+    ): Int {
+        val local = compute(activeDays, today).current
+        if (anchorDay == null || anchorDay < today - 1 || cachedStreak <= 0) return local
+        val extended = cachedStreak + if (today in activeDays && anchorDay < today) 1 else 0
+        return maxOf(local, extended)
+    }
 }

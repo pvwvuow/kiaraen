@@ -11,9 +11,9 @@ escalator|n|پله برقی
 moving walkway|n|نوار متحرک
 taxi rank|n|صف تاکسی
 hail a cab|expr|تاکسی گرفتن
-meter|n|تاکسی‌متر
+meter|n|متر؛ کنتور
 carpool|n|هم‌سفری خودرویی
-ride-share|n|سفر اینترنتی
+ride-share|n|تاکسی اینترنتی اشتراکی
 shuttle bus|n|اتوبوس خط ویژه
 express train|n|قطار تندرو
 local train|n|قطار درون‌شهری
@@ -36,7 +36,7 @@ road rage|n|خشم رانندگی
 phone call|n|تماس تلفنی
 dial|v|شماره‌گیری کردن
 hang up|v|تلفن را قطع کردن
-pick up phone|v|تلفن را جواب دادن
+pick up the phone|v|تلفن را جواب دادن
 put through|v|وصل کردن تماس
 hold the line|expr|روی خط بمانید
 call waiting|n|تماس در انتظار
@@ -45,27 +45,27 @@ ringtone|n|زنگ گوشی
 silent mode|n|حالت بی‌صدا
 speakerphone|n|بلندگوی تلفن
 missed call|n|تماس بی‌پاسخ
-dialed number|n|شماره تماس
+dialed number|n|شمارهٔ گرفته‌شده
 contact list|n|لیست مخاطبین
 phone book|n|دفتر تلفن
 area code|n|کد منطقه
 country code|n|کد کشور
 long distance|n|مکالمه بین‌شهری
 roaming|n|رومینگ
-call drop|n|قطع تماس
+dropped call|n|تماس قطع‌شده
 bad reception|n|آنتن‌دهی ضعیف
-signal bars|n|نماد آنتن
+signal bars|n|نشانگر آنتن
 leave a message|expr|پیام گذاشتن
 text message|n|پیام کوتاه
 send a text|expr|پیامک فرستادن
 reply|v|پاسخ دادن
-forward message|v|پیام ارجاع دادن
+forward a message|v|پیام را بازفرستادن
 emoji|n|شکلک
 sticker|n|استیکر
 voice note|n|یادداشت صوتی
 video message|n|پیام ویدیویی
-screen call|v|تماس را فیلتر کردن
-block number|v|شماره را مسدود کردن
+screen calls|v|تماس‌ها را غربال کردن
+block a number|v|شماره را مسدود کردن
 unblock|v|رفع مسدودی
 caller ID|n|شناسه تماس‌گیرنده
 #jobs2|حرفه‌ها و تخصص‌ها|target|2
@@ -85,8 +85,6 @@ hairdresser|n|آرایشگر زنانه
 beautician|n|پیرایشگر
 florist|n|گل‌فروش
 baker|n|نانوا
-butcher job|n|قصاب
-chef cook|n|آشپز
 bartender|n|متصدی بار
 barista|n|قهوه‌چی
 librarian|n|کتابدار
@@ -107,12 +105,10 @@ miner|n|معدنچی
 oil worker|n|کارگر نفتی
 translator|n|مترجم
 interpreter|n|مترجم شفاهی
-tour guide job|n|راهنمای تور
 #food2|خوردن بیرون|mouth|3
 dine out|v|بیرون غذا خوردن
-reservation|n|رزرو میز
 table for two|expr|میز برای دو نفر
-window seat|n|میز کنار پنجره
+window seat|n|صندلی کنار پنجره
 special of the day|n|غذای ویژه روز
 set menu|n|منوی ثابت
 all you can eat|expr|بوفه آزاد
@@ -121,7 +117,7 @@ vegetarian|n|گیاه‌خوار
 vegan|n|گیاه‌خوار کامل
 gluten-free|adj|بدون گلوتن
 lactose intolerant|adj|حساس به لاکتوز
-allergy food|n|حساسیت غذایی
+food allergy|n|حساسیت غذایی
 halal|adj|حلال
 kosher|adj|کوشر
 starter|n|پیش‌غذا
@@ -134,7 +130,7 @@ takeaway|n|برداشت غذا
 curbside pickup|n|تحویل در ماشین
 tip jar|n|ظرف انعام
 complimentary|adj|مهمان‌نوازی رایگان
-house specialty|n|تخصص خانه
+house specialty|n|غذای مخصوص رستوران
 dish of the house|n|غذای ویژه رستوران
 chef's recommendation|n|پیشنهاد سرآشپز
 #body2|اندام و حرکت|g-heart|8
@@ -143,7 +139,6 @@ flexibility|n|انعطاف‌پذیری
 stamina|n|استقامت
 endurance|n|مقاومت بدنی
 agility|n|چابکی
-balance body|n|تعادل بدنی
 coordination|n|هماهنگی حرکتی
 reflex|n|واکنش بدنی
 grip|n|قدرت چنگ
@@ -164,6 +159,6 @@ flex|v|خم کردن
 extend|v|صاف کردن
 rotate|v|چرخاندن
 bend|v|خم شدن
-stretch arms|v|دست‌ها را کش دادن
-warm muscles|v|گرم کردن عضلات
+stretch your arms|v|دست‌ها را کش دادن
+warm up your muscles|v|عضلات را گرم کردن
 cool down|v|سرد کردن بدن

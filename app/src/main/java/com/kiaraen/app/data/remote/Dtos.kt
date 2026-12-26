@@ -57,6 +57,20 @@ data class QuizAttemptDto(
     @SerialName("created_at") val createdAt: String,
 )
 
+/** public.profiles row (display name + daily goal — the web profile sync). */
+@Serializable
+data class ProfileDto(
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("daily_goal") val dailyGoal: Int? = null,
+)
+
+/** public.telegram_links row — read-only for the client (RLS own row). */
+@Serializable
+data class TelegramLinkDto(
+    @SerialName("telegram_id") val telegramId: Long? = null,
+    @SerialName("telegram_username") val telegramUsername: String? = null,
+)
+
 @Serializable
 data class UserStatsDto(
     @SerialName("user_id") val userId: String,

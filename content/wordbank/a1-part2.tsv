@@ -64,7 +64,7 @@ diploma|n|دیپلم
 graduate|v|فارغ‌التحصیل شدن
 pass|v|قبول شدن
 fail|v|مردود شدن
-uniform|n|یونیفرم
+uniform|n|یونیفرم؛ لباس فرم
 rule|n|قانون
 punish|v|تنبیه کردن
 praise|v|تشویق کردن
@@ -159,7 +159,7 @@ floor|n|کف
 door|n|در
 window|n|پنجره
 ceiling|n|سقف
-gate|n|دروازه
+gate|n|دروازه؛ گیت
 garage|n|گاراژ
 furniture|n|اثاثیه
 table|n|میز
@@ -221,7 +221,7 @@ tidy|adj|مرتب
 messy|adj|نامرتب
 cozy|adj|دنج
 spacious|adj|آباد و بزرگ
-#numcol|اعداد، رنگ‌ها و شکل‌ها|g-star|7
+#numcol|اعداد، رنگ‌ها و شکل‌ها|g-star|5
 zero|num|صفر
 one|num|یک
 two|num|دو
@@ -266,7 +266,7 @@ brown|adj|قهوه‌ای
 pink|adj|صورتی
 purple|adj|بنفش
 gray|adj|خاکستری
-orange color|n|نارنجی
+orange|adj|نارنجی
 golden|adj|طلایی
 silver|adj|نقره‌ای
 dark|adj|تیره

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (dataExtractionRules): same exclusions for cloud backup and
+     device-to-device transfer — never carry a live auth session to a new
+     device/backup; the user signs in again there. The web-state mirror
+     .tmp twin and the recovery-pending flag are excluded for the same
+     reason. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="kiara_session.xml" />
+        <exclude domain="root" path="app_webview/" />
+        <exclude domain="file" path="last_crash.txt" />
+        <exclude domain="file" path="kiara-web-state.json" />
+        <exclude domain="file" path="kiara-web-state.json.tmp" />
+        <exclude domain="sharedpref" path="kiara_recovery.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="kiara_session.xml" />
+        <exclude domain="root" path="app_webview/" />
+        <exclude domain="file" path="last_crash.txt" />
+        <exclude domain="file" path="kiara-web-state.json" />
+        <exclude domain="file" path="kiara-web-state.json.tmp" />
+        <exclude domain="sharedpref" path="kiara_recovery.xml" />
+    </device-transfer>
+</data-extraction-rules>
