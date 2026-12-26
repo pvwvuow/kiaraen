@@ -383,6 +383,23 @@ html.kdark #scr-topic .kp .tbchip{color:#FFD34D}
   color:var(--kp-mut);line-height:1.9}
 .kp-faq.open .ans{display:block}
 .kp-ver{text-align:center;font-size:12px;color:var(--kp-mut);font-weight:700;margin-top:20px}
+/* in-app update card (settings) */
+.kp-update{padding:16px;margin-bottom:11px}
+.kp-update [hidden]{display:none!important}
+.kp-update-head{display:flex;align-items:center;gap:13px}
+.kp-update-head .ic{width:50px;height:50px;flex:none;border-radius:16px;background:var(--kp-soft);
+  display:flex;align-items:center;justify-content:center}
+.kp-update-head .ic img{width:42px;height:42px}
+.kp-update-head .meta{flex:1;min-width:0}
+.kp-update-head .meta b{display:block;font-size:15.5px;font-weight:800}
+.kp-update-head .meta span{display:block;font-size:12.5px;color:var(--kp-mut);font-weight:600;margin-top:2px}
+.kp-update-status{font-size:13px;font-weight:700;color:var(--kp-mut);line-height:1.9;margin:12px 2px}
+.kp-update-notes{font-size:12.5px;font-weight:600;line-height:1.9;white-space:pre-wrap;
+  background:var(--kp-soft);border-radius:16px;padding:12px 14px;margin-bottom:12px;
+  max-height:180px;overflow:auto}
+.kp-update-bar{margin-bottom:12px}
+.kp-update .kp-btn{margin-top:10px}
+.kp-update .kp-btn[disabled]{opacity:.55}
 .kp-auth-hero{text-align:center;padding:30px 22px 64px;border-radius:30px}
 #scr-signup .kp-auth-hero{padding:16px 22px 56px}
 #scr-signup .kp-auth-hero img.mascot{width:92px}
