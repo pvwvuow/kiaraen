@@ -1426,5 +1426,20 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(home5.includes('entries.length || 20'), true,
     'home lesson denominator is the real unit size');
 }
+/* in-app update card: settings check/download wiring + version sync */
+{
+  const pagesU = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'kiara-pages.js'), 'utf8');
+  eq(pagesU.includes('data-update-check') && pagesU.includes('بررسی آپدیت'), true,
+    'settings has the check-update option');
+  eq(pagesU.includes('KiaraNative.checkUpdate') &&
+     pagesU.includes('KiaraNative.downloadAndInstallUpdate'), true,
+    'update check/download go through the native bridge');
+  eq(pagesU.includes('api.github.com/repos/pvwvuow/kiaraen/releases'), true,
+    'browser fallback checks the same GitHub releases');
+  const gradle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'build.gradle.kts'), 'utf8');
+  const gv = (gradle.match(/versionName = "([^"]+)"/) || [])[1];
+  const fv = (pagesU.match(/FALLBACK_VERSION = '([^']+)'/) || [])[1];
+  eq(fv, gv, 'web fallback version matches gradle versionName');
+}
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall ok');
 process.exit(failures ? 1 : 0);
