@@ -55,6 +55,7 @@ import com.kiaraen.app.ui.kiara.stageColumn
 import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldDark
 import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Line

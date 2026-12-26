@@ -237,7 +237,7 @@ class ProgressRepository(
         }
         forgiveIds.distinct().forEach { dao.resolveMistake(userId, it) }
         dao.recomputeLocalStats(userId, todayDay(now), offsetMs(now))
-        promoted
+        return promoted
     }
 
     /**
