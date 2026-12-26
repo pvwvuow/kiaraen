@@ -8,7 +8,7 @@
 > 🚀 چک‌لیست انتشار و قدم‌های داشبورد: [`docs/12-release-checklist.md`](docs/12-release-checklist.md)
 > 🎨 رابط کاربری وب داخل اپ: [`web/README.md`](web/README.md)
 
-**وضعیت فعلی:** نسخه `0.10.0` (`versionCode 14`) روی برنچ
+**وضعیت فعلی:** نسخه `0.10.1` (`versionCode 15`) روی برنچ
 `feat/integration-v0.9` — هنوز منتشر نشده و آمادهٔ مارکت نیست؛ موانع باقی‌مانده
 در [`docs/12-release-checklist.md`](docs/12-release-checklist.md) آمده‌اند
 (فعال‌سازی Google OAuth، متغیرهای Cloudflare ربات، دیپلوی ربات با دستور
