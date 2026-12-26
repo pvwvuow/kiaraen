@@ -1,5 +1,8 @@
 name: Supabase Backup
 
+permissions:
+  contents: read
+
 # Free-plan backups do NOT exist — this is the independent backup the docs demand.
 # Weekly full dump (schema + data) kept as artifacts; optionally attached to a
 # rolling release tag.
@@ -7,6 +10,7 @@ name: Supabase Backup
 #   SUPABASE_ACCESS_TOKEN
 #   SUPABASE_PROJECT_ID
 #   SUPABASE_DB_PASSWORD
+#   BACKUP_PASSPHRASE  (encrypts dump; artifact must never be plaintext)
 
 on:
   schedule:
@@ -30,19 +34,23 @@ jobs:
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
         run: supabase link --project-ref "$SUPABASE_PROJECT_ID"
 
-      - name: Dump database
+      - name: Dump and encrypt database
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
+          test -n "$BACKUP_PASSPHRASE" || { echo "BACKUP_PASSPHRASE secret is required"; exit 1; }
           STAMP=$(date -u +%Y%m%d-%H%M)
           supabase db dump --file "backup-schema-$STAMP.sql"
           supabase db dump --data-only --file "backup-data-$STAMP.sql"
+          tar -czf - backup-schema-$STAMP.sql backup-data-$STAMP.sql | openssl enc -aes-256-cbc -salt -pbkdf2 -pass env:BACKUP_PASSPHRASE -out "db-backup-$STAMP.tar.gz.enc"
+          rm -f backup-schema-$STAMP.sql backup-data-$STAMP.sql
           echo "stamp=$STAMP" >> "$GITHUB_ENV"
 
-      - name: Upload artifacts (kept 90 days)
+      - name: Upload encrypted artifact (kept 30 days)
         uses: actions/upload-artifact@v4
         with:
           name: db-backup-${{ env.stamp }}
-          path: backup-*.sql
-          retention-days: 90
+          path: db-backup-*.tar.gz.enc
+          retention-days: 30
