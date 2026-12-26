@@ -1,7 +1,9 @@
 /*
  * kiara auth + cloud sync + dark theme
- * Adds account screens (login / signup) in the approved design language,
- * a real Supabase backend connection (GoTrue REST, email+password), cloud
+ * Adds account screens (login / signup / forgot / reset) in the approved design language,
+ * a real Supabase backend connection (GoTrue REST: email+password, Google
+ * OAuth with PKCE, Telegram via the @kiaraENbot deep-link code flow —
+ * docs/10-auth-google-telegram.md), cloud
  * sync of the learner's saved state (app_state blob, last-writer-wins) and
  * the dark theme toggle in settings. Everything degrades gracefully:
  * without KIARA_CFG the app behaves exactly like v0.5.0 (guest only).
@@ -13,9 +15,16 @@
   var CFG = window.KIARA_CFG || null;
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
-      YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted';
+      YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
+      PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
+  var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
+  var REDIRECT = 'kiaraen://auth/callback';
   var N = window.KiaraNative || null;
   var K = null; // window.KIARA (prototype export) — captured on wire()
+  /* telegram-link cache is keyed by uid (declared here so setSess can
+     invalidate it on account switch/logout, before its first use) */
+  var tgLinkCache = {at: 0, row: null, uid: ''};
+  function plainObj(x) { return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
 
   /* ── theme (applied immediately, before first paint) ── */
@@ -44,12 +53,39 @@
     if (N && N.setStatusBarTheme) { try { N.setStatusBarTheme(isDark()); } catch (e) {} }
   }
 
-  /* ── session ── */
+  /* ── session ──
+     An array-shaped (or token/uid-less) stored session is no session:
+     [] is truthy, so isLogged() passed, uid() was undefined and the
+     account-switch guard compared against nothing. Named properties
+     assigned onto an array are also dropped by JSON.stringify. */
   function getSess() {
-    try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; }
+    try {
+      var s = JSON.parse(localStorage.getItem(SKEY) || 'null');
+      if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+      if (typeof s.at !== 'string' || !s.at ||
+          typeof s.uid !== 'string' || !s.uid) return null;
+      /* an expired access token with no usable refresh token can never
+         authenticate again: presenting it as signed-in stranded the
+         user on a dead account row with silently failing sync */
+      var hasRt = typeof s.rt === 'string' && !!s.rt;
+      var expNum = (typeof s.exp === 'number' || typeof s.exp === 'string')
+        ? +s.exp : NaN;
+      if (!hasRt && isFinite(expNum) &&
+          expNum <= Math.floor(Date.now() / 1000)) return null;
+      return s;
+    } catch (e) { return null; }
   }
   function setSess(s) {
-    try { if (s) localStorage.setItem(SKEY, JSON.stringify(s)); else localStorage.removeItem(SKEY); } catch (e) {}
+    var ok = !!(s && typeof s === 'object' && !Array.isArray(s));
+    var nextUid = ok && typeof s.uid === 'string' ? s.uid : '';
+    /* account switch / logout: the previous account's telegram-link
+       row must never paint (or sync) under the new account */
+    if (tgLinkCache.uid && tgLinkCache.uid !== nextUid)
+      tgLinkCache = {at: 0, row: null, uid: ''};
+    try {
+      if (ok) localStorage.setItem(SKEY, JSON.stringify(s));
+      else localStorage.removeItem(SKEY);
+    } catch (e) {}
   }
   function isLogged() { return AUTH_OK && !!getSess(); }
   function isGuest() { try { return localStorage.getItem(GKEY) === '1'; } catch (e) { return false; } }
@@ -65,10 +101,20 @@
     if (extra) for (var k in extra) h[k] = extra[k];
     return h;
   }
+  /* A hung connection must not brick a form forever: abort after 15s and
+     surface the normal network-error path (buttons re-enable on settle). */
+  function timedFetch(url, opt) {
+    if (typeof AbortController === 'undefined') return fetch(url, opt);
+    var ctl = new AbortController();
+    var t = setTimeout(function () { ctl.abort(); }, 15000);
+    opt = opt || {}; opt.signal = ctl.signal;
+    return fetch(url, opt).then(function (r) { clearTimeout(t); return r; },
+      function (e) { clearTimeout(t); throw e; });
+  }
   function api(path, opt, at) {
     opt = opt || {};
     opt.headers = hdrs(at, opt.headers);
-    return fetch(CFG.url + path, opt).then(function (r) {
+    return timedFetch(CFG.url + path, opt).then(function (r) {
       return r.text().then(function (t) {
         var j = null;
         try { j = t ? JSON.parse(t) : null; } catch (e) {}
@@ -86,7 +132,9 @@
       at: r.access_token, rt: r.refresh_token,
       exp: r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600)),
       uid: (r.user && r.user.id) || '', email: (r.user && r.user.email) || '',
-      name: (r.user && r.user.user_metadata && r.user.user_metadata.display_name) || ''
+      name: (r.user && r.user.user_metadata &&
+        (r.user.user_metadata.display_name || r.user.user_metadata.full_name ||
+         r.user.user_metadata.name)) || ''
     });
     return r;
   }
@@ -95,10 +143,22 @@
     var s = getSess();
     if (!s || !s.rt) return Promise.reject(new Error('no session'));
     if (!refreshing) {
+      var rt0 = s.rt;
       refreshing = api('/auth/v1/token?grant_type=refresh_token', {
-        method: 'POST', body: JSON.stringify({ refresh_token: s.rt })
-      }).then(function (r) { saveAuth(r); refreshing = null; return true; })
-        .catch(function (e) { refreshing = null; if (e.status === 400 || e.status === 401) setSess(null); return false; });
+        method: 'POST', body: JSON.stringify({ refresh_token: rt0 })
+      }).then(function (r) {
+        refreshing = null;
+        /* logout/delete/account-switch during the flight wins: a late
+           refresh must not resurrect or replace the session */
+        var cur = getSess();
+        if (!cur || cur.rt !== rt0) return false;
+        saveAuth(r); return true;
+      }).catch(function (e) {
+        refreshing = null;
+        var cur = getSess();
+        if ((e.status === 400 || e.status === 401) && cur && cur.rt === rt0) setSess(null);
+        return false;
+      });
     }
     return refreshing;
   }
@@ -120,12 +180,103 @@
     });
   }
 
+  /* One-time PKCE verifier per outgoing email/OAuth flow. The purpose is
+     stored with it: a recovery code must land on the set-new-password
+     screen, a signup confirmation just signs in, and a code this phone
+     never asked for is never exchanged (session-fixation guard). */
+  function pkceSlots() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(PKEY) || 'null');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      if (raw.v) { var m = {}; m[raw.purpose || 'google'] = raw; return m; }
+      return raw;
+    } catch (e) { return {}; }
+  }
+  function startPkce(purpose, minutes) {
+    var verifier = randB64(48);
+    try {
+      /* one slot PER purpose: starting Google must not invalidate a
+         recovery/signup email link already in the user's inbox */
+      var slots = pkceSlots();
+      slots[purpose] = {v: verifier, purpose: purpose,
+        exp: Date.now() + minutes * 60000};
+      localStorage.setItem(PKEY, JSON.stringify(slots));
+    } catch (e) {}
+    return verifier;
+  }
+  function clearPkce(purpose) {
+    try {
+      var slots = pkceSlots();
+      if (purpose) delete slots[purpose]; else slots = {};
+      if (Object.keys(slots).length) localStorage.setItem(PKEY, JSON.stringify(slots));
+      else localStorage.removeItem(PKEY);
+    } catch (e) {}
+  }
+  function recoveryPending() {
+    try {
+      var r = JSON.parse(localStorage.getItem(RKEY) || 'null');
+      var sess = getSess();
+      if (!r || !sess || r.uid !== sess.uid || r.exp < Date.now()) {
+        if (r) localStorage.removeItem(RKEY);
+        return false;
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  function setRecoveryPending(on) {
+    try {
+      var sess = getSess();
+      if (on && sess && sess.uid)
+        localStorage.setItem(RKEY, JSON.stringify({uid: sess.uid, exp: Date.now() + 60 * 60000}));
+      else localStorage.removeItem(RKEY);
+    } catch (e) {}
+  }
+
   /* ── auth actions ── */
   function signUp(email, pw, name) {
-    var body = { email: email, password: pw };
-    if (name) body.data = { display_name: name };
-    return api('/auth/v1/signup', { method: 'POST', body: JSON.stringify(body) })
-      .then(function (r) { if (!r.access_token) throw new Error('ایمیل تأیید لازم است'); return saveAuth(r); });
+    var verifier = startPkce('signup', 24 * 60);
+    var body = { email: email, password: pw,
+                 code_challenge: b64url(sha256Bytes(verifier)),
+                 code_challenge_method: 's256' };
+    if (name) body.data = { display_name: String(name).trim().slice(0, 60) };
+    return api('/auth/v1/signup?redirect_to=' + encodeURIComponent(REDIRECT),
+               { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) {
+        // Confirm-email ON: no session yet, and an already-registered
+        // address returns an obfuscated user with no identities. Both get
+        // the same neutral "check your inbox" answer (no enumeration).
+        if (!r || !r.access_token) return { confirm: true };
+        clearPkce('signup');
+        return saveAuth(r);
+      });
+  }
+  function resendConfirm(email) {
+    var verifier = startPkce('signup', 24 * 60);
+    return api('/auth/v1/resend?redirect_to=' + encodeURIComponent(REDIRECT), {
+      method: 'POST',
+      body: JSON.stringify({ type: 'signup', email: email,
+        code_challenge: b64url(sha256Bytes(verifier)),
+        code_challenge_method: 's256' })
+    });
+  }
+  /* Password recovery: PKCE like Google, so the emailed code is useless
+     on any other phone. redirect_to is the already-allowlisted callback;
+     without it Supabase falls back to the Site URL (localhost). */
+  function requestRecovery(email) {
+    var verifier = startPkce('recovery', 60);
+    return api('/auth/v1/recover?redirect_to=' + encodeURIComponent(REDIRECT), {
+      method: 'POST',
+      body: JSON.stringify({ email: email,
+        code_challenge: b64url(sha256Bytes(verifier)),
+        code_challenge_method: 's256' })
+    });
+  }
+  function setNewPassword(pw, currentPw) {
+    var verify = currentPw
+      ? signIn((getSess() || {}).email || '', currentPw)
+      : Promise.resolve(true);
+    return verify.then(function () { return updateProfile({ password: pw }); })
+      .then(function (u) { setRecoveryPending(false); return u; });
   }
   function signIn(email, pw) {
     return api('/auth/v1/token?grant_type=password', {
@@ -134,26 +285,467 @@
   }
   function signOut() {
     var s = getSess();
+    if (s && s.uid) { var m = meta(); m.owner = s.uid; try { localStorage.setItem(YKEY, JSON.stringify(m)); } catch (e) {} }
+    setRecoveryPending(false);
     setSess(null);
     if (s && s.at) { try { api('/auth/v1/logout?scope=local', { method: 'POST' }, s.at).catch(function () {}); } catch (e) {} }
   }
-  function updateProfile(fields) { // {data:{display_name}} or {password}
-    return authed('/auth/v1/user', { method: 'PUT', body: JSON.stringify(fields) })
-      .then(function (u) { var s = getSess(); if (s && u) { s.name = (u.user_metadata || {}).display_name || s.name; setSess(s); } return u; });
+  /* Account deletion (market requirement): the RPC deletes exactly the
+     caller's auth.users row server-side; every user table cascades from
+     it (migration 00008). Only on real success do we wipe local state —
+     a missing RPC (migration not applied yet) must fail honestly. */
+  function deleteAccount() {
+    if (!isLogged()) return Promise.reject(new Error('not logged in'));
+    var startUid = uid();
+    return authed('/rest/v1/rpc/delete_own_account', {
+      method: 'POST', body: '{}'
+    }).then(function () {
+      /* account switched while the RPC was in flight: the old account
+         is deleted server-side, but wiping local state now would erase
+         the NEW account's session/progress on this phone */
+      if (uid() !== startUid) return true;
+      try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
+      setSess(null); setGuest(false);
+      [STKEY, YKEY, BKEY, AKEY, PKEY, RKEY].forEach(function (k) {
+        try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
+      });
+      try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
+      // The native backup mirror must go too, or the reload after deletion
+      // resurrects the deleted account's progress as guest progress.
+      if (N && N.saveBackup) { try { N.saveBackup(''); } catch (e) {} }
+      return true;
+    });
   }
+  function updateProfile(fields) { // {data:{display_name}} or {password}
+    var startUid = uid();
+    return authed('/auth/v1/user', { method: 'PUT', body: JSON.stringify(fields) })
+      .then(function (u) { var s = getSess();
+        /* never paint the previous account's name onto a session that
+           signed in while this request was in flight */
+        if (s && u && s.uid === startUid) { s.name = (u.user_metadata || {}).display_name || s.name; setSess(s); }
+        return u; });
+  }
+  /* ── Google OAuth (Supabase provider, PKCE) ──
+     The system browser does the Google sign-in (never the WebView: Google
+     blocks embedded WebViews, and the password must never touch our page).
+     We keep only a one-time code_verifier on this device; Supabase returns
+     to kiaraen://auth/callback?code=… and the code is worthless without the
+     verifier, so a callback link somebody else crafted cannot sign this
+     phone into their account. Tokens never travel in a URL. */
+  function b64url(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function randB64(n) {
+    var a = new Uint8Array(n);
+    (window.crypto || {}).getRandomValues
+      ? crypto.getRandomValues(a)
+      : a.forEach(function (_, i) { a[i] = Math.floor(Math.random() * 256); });
+    return b64url(a);
+  }
+  /* SHA-256 (sync, dependency-free): crypto.subtle is not guaranteed in a
+     file:// WebView, and PKCE needs the digest before leaving for Google. */
+  function sha256Bytes(ascii) {
+    var K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var bytes = [];
+    for (var i = 0; i < ascii.length; i++) bytes.push(ascii.charCodeAt(i) & 0xff);
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (var j = 7; j >= 0; j--) bytes.push(Math.floor(bitLen / Math.pow(2, j * 8)) & 0xff);
+    function rr(x, n) { return (x >>> n) | (x << (32 - n)); }
+    for (var off = 0; off < bytes.length; off += 64) {
+      var w = new Array(64);
+      for (var t = 0; t < 16; t++)
+        w[t] = (bytes[off + t * 4] << 24) | (bytes[off + t * 4 + 1] << 16) |
+               (bytes[off + t * 4 + 2] << 8) | bytes[off + t * 4 + 3];
+      for (t = 16; t < 64; t++) {
+        var s0 = rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        var s1 = rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (t = 0; t < 64; t++) {
+        var S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + K256[t] + w[t]) | 0;
+        var S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0,
+           (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
+    }
+    var out = [];
+    H.forEach(function (x) {
+      out.push((x >>> 24) & 0xff, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
+    });
+    return out;
+  }
+  function openExternal(url) {
+    if (N && N.openExternal) { try { N.openExternal(url); return; } catch (e) {} }
+    window.location.href = url; // web preview: same-tab redirect
+  }
+  function signInGoogle() {
+    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    var verifier = startPkce('google', 10); // 64 chars, RFC 7636 range
+    var url = CFG.url + '/auth/v1/authorize?provider=google' +
+      '&redirect_to=' + encodeURIComponent(REDIRECT) +
+      '&code_challenge=' + b64url(sha256Bytes(verifier)) +
+      '&code_challenge_method=s256';
+    openExternal(url);
+    return Promise.resolve(true);
+  }
+  /* Called by the Android shell with the kiaraen://auth/callback URL. */
+  function handleCallback(url) {
+    var q = {};
+    String(url || '').replace(/[?#](.*)$/, function (_, rest) {
+      rest.split('&').forEach(function (kv) {
+        var i = kv.indexOf('=');
+        if (i <= 0) return;
+        /* a malformed %-escape in a crafted callback must not throw */
+        try {
+          q[decodeURIComponent(kv.slice(0, i))] =
+            decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' '));
+        } catch (e) {}
+      });
+      return '';
+    });
+    var slots = pkceSlots();
+    var cands = Object.keys(slots).map(function (k) { return slots[k]; })
+      .filter(function (x) { return x && x.v && x.exp >= Date.now(); })
+      .sort(function (a, b) { return b.exp - a.exp; });
+    var saved = cands[0] || null;
+    var purpose = (saved && saved.purpose) || 'google';
+    if (q.error || q.error_description) {
+      if (K) K.toast(purpose === 'recovery'
+        ? 'لینک بازیابی منقضی یا استفاده‌شده است؛ دوباره درخواست بده'
+        : 'ورود کامل نشد؛ دوباره تلاش کن');
+      if (K && purpose === 'recovery') K.go('forgot', false);
+      return Promise.resolve(false);
+    }
+    if (!q.code) {
+      // Implicit-flow token fragments are never accepted: only PKCE codes
+      // this phone requested may create a session here.
+      if (q.access_token && K) K.toast('این لینک روی این گوشی قابل استفاده نیست؛ از داخل اپ دوباره درخواست بده');
+      return Promise.resolve(false);
+    }
+    if (!saved) {
+      // A code this phone never asked for is never exchanged.
+      if (K) K.toast('لینک منقضی شده؛ روی همین گوشی دوباره درخواست بده');
+      if (K && purpose === 'recovery') K.go('forgot', false);
+      return Promise.resolve(false);
+    }
+    /* The callback carries no purpose, so exchange against each live
+       slot (newest first) until one verifies; only the consumed slot is
+       cleared, the other flows' links stay valid. */
+    var trySlot = function (i) {
+      var slot = cands[i];
+      return api('/auth/v1/token?grant_type=pkce', {
+        method: 'POST',
+        body: JSON.stringify({auth_code: q.code, code_verifier: slot.v})
+      }).then(function (r) { return {r: r, purpose: slot.purpose}; })
+        .catch(function (e) {
+          if (i + 1 < cands.length) return trySlot(i + 1);
+          throw e;
+        });
+    };
+    return trySlot(0).then(function (res) {
+      var r = res.r; purpose = res.purpose || purpose;
+      clearPkce(purpose);
+      saveAuth(r);
+      if (purpose === 'recovery') {
+        // Recovery session ≠ done: force the new-password screen before
+        // anything else in the app is reachable.
+        setGuest(false);
+        setRecoveryPending(true);
+        if (K) { K.go('reset', false); K.toast('حالا یه رمز تازه بذار'); }
+        paintAccount();
+      } else {
+        afterAuth(purpose === 'signup' ? 'up' : 'in');
+      }
+      return true;
+    }).catch(function () {
+      if (K) K.toast(purpose === 'recovery'
+        ? 'لینک بازیابی کار نکرد؛ دوباره درخواست بده'
+        : 'ورود کامل نشد؛ دوباره تلاش کن');
+      if (K && purpose === 'recovery') K.go('forgot', false);
+      return false;
+    });
+  }
+
+  /* ── Telegram login / link (@kiaraENbot deep-link code) ──
+     Telegram is not a Supabase provider, so the bot Worker is the trusted
+     bridge (it alone holds the bot token + Supabase service key):
+       app → POST {BOT}/auth/link/start  → {code, deep_link, fingerprint}
+       user opens t.me/kiaraENbot?start=link_<code>, confirms IN the bot
+         (the bot shows the same fingerprint the app shows)
+       app polls POST {BOT}/auth/link/poll {code}
+         → {status:'ok', token_hash} once, then the app verifies it with
+           Supabase directly (/auth/v1/verify) and owns a normal session.
+     When already signed in, mode='link' binds this Telegram account to the
+     current Supabase user instead of minting a session. */
+  var tgPoll = null, tgGen = 0;
+  function botApi(path, body, at) {
+    var h = {'Content-Type': 'application/json'};
+    if (at) h['Authorization'] = 'Bearer ' + at;
+    return timedFetch(BOT + path, {method: 'POST', headers: h, body: JSON.stringify(body || {})})
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var j = null;
+          try { j = t ? JSON.parse(t) : null; } catch (e) {}
+          if (!r.ok) {
+            var err = new Error((j && j.error) || ('HTTP ' + r.status));
+            err.status = r.status; throw err;
+          }
+          return j;
+        });
+      });
+  }
+  function tgStatus(html) {
+    $$('.k-tg-status').forEach(function (el) {
+      el.innerHTML = html || '';
+      el.classList.toggle('on', !!html);
+    });
+  }
+  /* the fingerprint comes from the bot Worker response and lands in
+     tgStatus innerHTML: escape it, never interpolate it raw */
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  }
+  /* only an https t.me deep link may be opened from that response:
+     anything else (javascript:, another host, plain http) is refused */
+  function isTgDeepLink(u) {
+    return typeof u === 'string' &&
+      /^https:\/\/t\.me\/[A-Za-z0-9_+][A-Za-z0-9_+\/-]*(\?[A-Za-z0-9_=&%+.\-]*)?$/.test(u);
+  }
+  function signInTelegram(mode) {
+    mode = mode || (isLogged() ? 'link' : 'login');
+    var startUid = (getSess() || {}).uid || '';
+    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    var start = mode === 'link'
+      ? token().then(function (at) { return botApi('/auth/link/start', {mode: 'link'}, at); })
+      : botApi('/auth/link/start', {mode: 'login'});
+    return start.then(function (r) {
+      if (!r || typeof r !== 'object' || Array.isArray(r) || !r.code ||
+          !isTgDeepLink(r.deep_link)) {
+        tgStatus('اتصال به ربات تلگرام کامل نشد؛ دوباره تلاش کن.');
+        return false;
+      }
+      var fp = String(r.fingerprint || '').slice(0, 64);
+      tgStatus('تلگرام باز شد 🌼 توی ربات «تأیید» رو بزن.<br>کد تطبیق: <b dir="ltr">' +
+        escHtml(fp) + '</b> — باید با کدی که ربات نشون می‌ده یکی باشه.');
+      if (K) K.toast('کد تطبیق تلگرام: ' + fp);
+      openExternal(r.deep_link);
+      /* expires_in is Worker-supplied: NaN made the deadline check
+         never fire (poll forever), a huge value polled for days */
+      var expIn = +r.expires_in;
+      if (!isFinite(expIn) || expIn <= 0) expIn = 300;
+      var deadline = Date.now() + Math.min(expIn, 3600) * 1000;
+      var gen = ++tgGen, settled = false, inFlight = false;
+      clearInterval(tgPoll);
+      return new Promise(function (resolve) {
+        function done(v) {
+          if (settled || gen !== tgGen) return;
+          settled = true; clearInterval(tgPoll); resolve(v);
+        }
+        tgPoll = setInterval(function () {
+          if (settled || gen !== tgGen || inFlight) return;
+          if (Date.now() > deadline) {
+            tgStatus('کد تلگرام منقضی شد؛ دوباره تلاش کن.');
+            done(false); return;
+          }
+          inFlight = true;
+          botApi('/auth/link/poll', {code: r.code}).then(function (p) {
+            inFlight = false;
+            if (!p || typeof p !== 'object') return; /* empty body: keep polling */
+            if (settled || gen !== tgGen) return;
+            if (Date.now() > deadline) {
+              tgStatus('کد تلگرام منقضی شد؛ دوباره تلاش کن.');
+              done(false); return;
+            }
+            if (p.status === 'pending' || p.status === 'await_confirm') return;
+            if (p.status === 'linked') {
+              if (((getSess() || {}).uid || '') !== startUid) { tgStatus(''); done(false); return; }
+              tgLinkCache = {at: 0, row: null, uid: ''};
+              tgStatus('');
+              if (K) K.toast('تلگرامت به حسابت وصل شد ✅');
+              paintAccount(); botSync(true);
+              done(true);
+            } else if (p.status === 'ok' && p.token_hash) {
+              /* abandoned Telegram login must not silently switch the
+                 account the user signed into meanwhile */
+              if (mode === 'login' && isLogged()) { tgStatus(''); done(false); return; }
+              if (mode === 'link' && ((getSess() || {}).uid || '') !== startUid) {
+                tgStatus(''); done(false); return;
+              }
+              api('/auth/v1/verify', {
+                method: 'POST',
+                body: JSON.stringify({type: 'magiclink', token_hash: p.token_hash})
+              }).then(function (s) {
+                if (settled || gen !== tgGen) return;
+                saveAuth(s); tgStatus(''); afterAuth('in'); done(true);
+              }).catch(function () {
+                tgStatus('ورود با تلگرام کامل نشد؛ دوباره تلاش کن.'); done(false);
+              });
+            } else if (p.status === 'conflict') {
+              tgStatus('این تلگرام قبلاً به یه حساب دیگه وصله؛ اول از اونجا جداش کن.');
+              done(false);
+            } else {
+              tgStatus('کد تلگرام منقضی یا لغو شد؛ دوباره تلاش کن.');
+              done(false);
+            }
+          }).catch(function () {
+            /* transient network: keep polling — inFlight must reset or
+               every later tick returns early and the poll (and its
+               deadline message) stalls forever */
+            inFlight = false;
+          });
+        }, 2500);
+      });
+    }).catch(function (e) {
+      tgStatus(e && e.status === 503
+        ? 'ورود با تلگرام هنوز روی سرور فعال نشده.'
+        : 'اتصال به ربات تلگرام نشد؛ اینترنت رو چک کن.');
+      return false;
+    });
+  }
+  function telegramLinkRow() {
+    if (!isLogged()) return Promise.resolve(null);
+    /* keyed by uid: a row cached for one account is never served to
+       another (setSess also invalidates it on switch/logout) */
+    var u = uid();
+    if (!u) return Promise.resolve(null);
+    if (tgLinkCache.uid === u && Date.now() - tgLinkCache.at < 60000)
+      return Promise.resolve(tgLinkCache.row);
+    return authed('/rest/v1/telegram_links?select=telegram_id,telegram_username&user_id=eq.' + u)
+      .then(function (rows) {
+        var row = (rows && rows[0]) || null;
+        tgLinkCache = {at: Date.now(), row: row, uid: u};
+        /* account switched while in flight: caller must not paint it */
+        return uid() === u ? row : null;
+      })
+      .catch(function () { return null; }); // table not migrated yet → hide, don't break
+  }
+
+  /* Unlink Telegram: the Worker clears D1 app_account_id and deletes
+     the telegram_links row (client RLS is select-only). Progress on
+     both sides stays; only the binding goes. A telegram-only account
+     (synthetic email) would lose its only sign-in, so refuse there. */
+  function unlinkTelegram() {
+    if (!isLogged()) return Promise.resolve(false);
+    var s = getSess();
+    if (s && /@telegram\.invalid$/.test(s.email || '')) {
+      if (K) K.toast('این حساب فقط با تلگرام ساخته شده؛ اول ایمیل و رمز بهش اضافه کن');
+      return Promise.resolve(false);
+    }
+    var startUid = uid();
+    return token().then(function (at) {
+      return botApi('/auth/link/unlink', {}, at);
+    }).then(function (r) {
+      if (uid() !== startUid) return false;
+      tgLinkCache = {at: 0, row: null, uid: ''};
+      paintAccount();
+      if (K) K.toast(r && r.unlinked ? 'تلگرام از حسابت جدا شد' : 'تلگرامی به حسابت وصل نبود');
+      return true;
+    }).catch(function (e) {
+      if (K) K.toast(e && e.status === 503
+        ? 'جدا کردن تلگرام هنوز روی سرور فعال نشده'
+        : 'جدا کردن تلگرام نشد؛ اینترنت رو چک کن');
+      return false;
+    });
+  }
+
+  /* ── bot ↔ app progress sync ──
+     The Worker merges the bot's D1 progress (learned words, mistakes,
+     marked words, study days) with this device's state blob and returns
+     the union; we adopt it locally and push it to Supabase, so bot, app
+     and cloud converge. Progress union-merges; explicit bookmark/collection/manual-word deletions travel as timestamped tombstones. */
+  function botSync(force) {
+    if (recoveryPending()) return Promise.resolve(false); /* never sync prior account into recovered one */
+    if (!isLogged()) return Promise.resolve(false);
+    var last = 0;
+    try { last = +(localStorage.getItem(BKEY) || 0); } catch (e) {}
+    if (!force && Date.now() - last < 5 * 60000) return Promise.resolve(false);
+    if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+    var raw = null;
+    try { raw = localStorage.getItem(STKEY); } catch (e) {}
+    var blob = null;
+    try { blob = raw ? JSON.parse(raw) : null; } catch (e) {}
+    if (!blob || typeof blob !== 'object' || Array.isArray(blob))
+      return Promise.resolve(false);
+    var startUid = uid();
+    return token().then(function (at) {
+      return botApi('/auth/sync', {state: blob}, at);
+    }).then(function (r) {
+      /* account switched / deleted while in flight: never write or
+         push the previous account's merged blob under the new one */
+      try { if (sessionStorage.getItem('kiara.tombstone')) return false; } catch (e) {}
+      if (!isLogged() || uid() !== startUid) return false;
+      try { localStorage.setItem(BKEY, String(Date.now())); } catch (e) {}
+      /* an array-shaped merged state must never replace local progress */
+      if (!r || !r.linked || !r.state || typeof r.state !== 'object' ||
+          Array.isArray(r.state)) return false;
+      var merged = JSON.stringify(r.state);
+      if (merged === raw) return true;
+      /* Progress made while the Worker was in flight lives in memory +
+         the debounced save: flush and re-read. If local state moved,
+         union-merge the bot state into the LIVE state instead of
+         replacing the blob and reloading over the user's actions. */
+      if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+      var raw2 = null;
+      try { raw2 = localStorage.getItem(STKEY); } catch (e) {}
+      if (raw2 && raw2 !== raw && window.KL && KL.applySyncPayload) {
+        KL.applySyncPayload(blobToPayload(r.state));
+        if (KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+        bumpTs();
+        return Sync.push().then(function () { return true; });
+      }
+      try { localStorage.setItem(STKEY, merged); } catch (e) {}
+      if (N && N.saveBackup) { try { N.saveBackup(merged); } catch (e) {} }
+      bumpTs();
+      return Sync.push().then(function () { location.reload(); return true; });
+    }).catch(function () { return false; }); // bot unreachable ≠ app broken
+  }
+
   function patchProfileRow(uid, fields) {
+    /* updated_at is the profile LWW key other devices compare against */
+    var body = Object.assign({}, fields, {updated_at: new Date().toISOString()});
     return authed('/rest/v1/profiles?id=eq.' + uid, {
-      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fields)
-    }).catch(function () {});
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body)
+    }).then(function () { return true; }).catch(function () { return false; });
   }
   function pullProfileRow(uid) {
-    return authed('/rest/v1/profiles?id=eq.' + uid + '&select=display_name,daily_goal')
+    return authed('/rest/v1/profiles?id=eq.' + uid + '&select=display_name,daily_goal,updated_at')
       .then(function (j) { return (j && j[0]) || null; }).catch(function () { return null; });
   }
 
   /* ── cloud sync of the saved state (app_state blob) ── */
   var Sync = { tableOk: null, warned: false, pushT: 0, pullAt: 0, lastName: null };
-  function meta() { try { return JSON.parse(localStorage.getItem(YKEY) || '{}'); } catch (e) { return {}; } }
+  /* array-shaped meta is not meta: owner/ts assigned onto an array are
+     dropped by JSON.stringify, so the account-switch guard and the
+     sync timestamp silently never persisted */
+  function meta() {
+    try {
+      var m = JSON.parse(localStorage.getItem(YKEY) || '{}');
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
+      if (typeof m.owner !== 'string') delete m.owner;
+      if (typeof m.ts !== 'number' || !isFinite(m.ts)) delete m.ts;
+      return m;
+    } catch (e) { return {}; }
+  }
   function bumpTs(ms) {
     var m = meta(); m.ts = ms || Date.now();
     try { localStorage.setItem(YKEY, JSON.stringify(m)); } catch (e) {}
@@ -169,7 +761,42 @@
         return Sync.tableOk;
       });
   };
-  Sync.push = function () {
+  function blobToPayload(blob) {
+    /* plainObj everywhere: an array-shaped blob/map would otherwise
+       merge its indices as word/collection keys (manual «0», «1»…) */
+    blob = plainObj(blob);
+    var aw = plainObj(blob.aw), awp = plainObj(blob.awp), del = plainObj(blob.del);
+    return {v: 1, curriculum: 1, words: plainObj(blob.w), units: plainObj(blob.u),
+      mistakes: plainObj(blob.m), marked: plainObj(blob.bm),
+      manual: Object.keys(aw).map(function (en) {
+        return {word: en, pos: awp[en] || '', fa: aw[en]};
+      }),
+      hard: plainObj(blob.h), days: plainObj(blob.d),
+      extra: {coins: blob.coins || 0, xp: blob.xp || 0,
+        quizzes: blob.quizzes || 0, perfect: blob.perfect || 0,
+        night: blob.night || 0, best: blob.best || 0,
+        my: Array.isArray(blob.my) ? blob.my : null,
+        bmt: plainObj(blob.bmt), myt: plainObj(blob.myt), awt: plainObj(blob.awt),
+        /* del.m mistake-forgiveness tombstones travel with the rest,
+           or a forgiven mistake resurrects from the cloud/bot union */
+        del: {bm: plainObj(del.bm), my: plainObj(del.my),
+              aw: plainObj(del.aw), m: plainObj(del.m)},
+        actH: Array.isArray(blob.actH) ? blob.actH : null,
+        ulegacy: plainObj(blob.ulegacy), badges: plainObj(blob.badges),
+        xd: (blob.xd && typeof blob.xd === 'object' && !Array.isArray(blob.xd))
+          ? blob.xd : null,
+        set: (blob.set && typeof blob.set === 'object' && !Array.isArray(blob.set))
+          ? {sound: !!blob.set.sound, rate: blob.set.rate, auto: !!blob.set.auto,
+             ts: (blob.pts && +blob.pts.set) || 0} : null,
+        rem: (blob.rem && typeof blob.rem === 'object' && !Array.isArray(blob.rem))
+          ? {on: !!blob.rem.on, t: blob.rem.t, days: blob.rem.days,
+             smart: !!blob.rem.smart, ts: (blob.pts && +blob.pts.rem) || 0} : null,
+        profile: {name: blob.name || '', phone: blob.phone || '',
+          av: blob.av || 0, goal: blob.goal || 10,
+          ts: (blob.pts && +blob.pts.profile) || 0}}};
+  }
+  Sync.pushOnce = function () {
+    if (recoveryPending()) return Promise.resolve(false);
     if (!isLogged()) return Promise.resolve(false);
     if (Sync.tableOk === false) { warnNoTable(); return Promise.resolve(false); }
     return Sync.probe().then(function (ok) {
@@ -178,28 +805,65 @@
       try { raw = localStorage.getItem(STKEY); } catch (e) {}
       if (!raw) return false;
       var blob; try { blob = JSON.parse(raw); } catch (e) { return false; }
+      if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return false;
       var s = getSess();
-      var tsIso = new Date(bumpTs()).toISOString();
+      var tsIso = new Date(meta().ts || bumpTs()).toISOString();
       var jobs = [authed('/rest/v1/app_state?on_conflict=user_id', {
         method: 'POST',
         headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ user_id: s.uid, data: blob, client_updated_at: tsIso })
       })];
-      if (s.name !== Sync.lastName && s.name) {
-        Sync.lastName = s.name;
-        jobs.push(updateProfile({ data: { display_name: s.name } }));
-        jobs.push(patchProfileRow(s.uid, { display_name: s.name }));
+      var desiredName = String(blob.name || s.name || '').trim().slice(0, 60);
+      var desiredGoal = Math.floor(+blob.goal);
+      var profileFields = {};
+      if (desiredGoal >= 1 && desiredGoal <= 200) profileFields.daily_goal = desiredGoal;
+      if (desiredName && desiredName !== Sync.lastName) {
+        if (s.name !== desiredName) { s.name = desiredName; setSess(s); }
+        jobs.push(updateProfile({ data: { display_name: desiredName } }));
+        profileFields.display_name = desiredName;
       }
-      return Promise.all(jobs).then(function () { return true; }).catch(function () { return false; });
+      if (Object.keys(profileFields).length) {
+        /* profile LWW: a stale device must not revert a newer profile
+           edit from another device. Compare our edit stamp with the
+           server row; only a newer (or first) local edit patches. */
+        var profTs = (blob.pts && +blob.pts.profile) || 0;
+        var sig = desiredName + '|' + (profileFields.daily_goal || '') + '|' + profTs;
+        if (sig !== Sync.lastProfileSig) {
+          jobs.push(pullProfileRow(s.uid).then(function (row) {
+            var srvTs = row && row.updated_at ? Date.parse(row.updated_at) : 0;
+            if (isFinite(srvTs) && srvTs > profTs && profTs > 0) {
+              if (window.KL && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
+              Sync.lastProfileSig = sig; return null;
+            }
+            return patchProfileRow(s.uid, profileFields).then(function (ok) {
+              /* only a real success is recorded: a swallowed failure
+                 used to mark the sig done and never retry the row */
+              if (!ok) throw new Error('profile patch failed');
+              Sync.lastProfileSig = sig;
+            });
+          }));
+        }
+      }
+      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); return true; }).catch(function () { return false; });
     });
+  };
+  /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
+     could land out of order and revert profiles (no LWW there) */
+  Sync.push = function () {
+    Sync.pushChain = (Sync.pushChain || Promise.resolve()).then(function () {
+      return Sync.pushOnce();
+    }).catch(function () { return false; });
+    return Sync.pushChain;
   };
   function warnNoTable() {
     if (Sync.warned || !K) return;
     Sync.warned = true;
-    K.toast('همگام‌سازی ابری نیازمند اجرای فایل SQL شماره ۶ در پنل ساپابیس است');
+    K.toast('همگام‌سازی ابری فعلاً در دسترس نیست؛ پیشرفتت روی همین گوشی ذخیره می‌شود');
   }
   Sync.pull = function (force) {
+    if (recoveryPending()) return Promise.resolve(false);
     if (!isLogged()) return Promise.resolve(false);
+    var startUid = uid();
     var now = Date.now();
     if (!force && now - Sync.pullAt < 45000) return Promise.resolve(false);
     Sync.pullAt = now;
@@ -207,23 +871,58 @@
     return Sync.probe().then(function (ok) {
       if (!ok) { warnNoTable(); return false; }
       var s = getSess();
+      if (!s || s.uid !== startUid) return false;
       return authed('/rest/v1/app_state?select=data,client_updated_at&user_id=eq.' + s.uid)
         .then(function (rows) {
+          /* account switched while in flight: merging the previous
+             account's cloud blob into the new account's local state
+             would leak (and then upload) its progress */
+          if (uid() !== startUid) return false;
           var row = rows && rows[0];
           var loc = meta().ts || 0;
           var srv = row && row.client_updated_at ? Date.parse(row.client_updated_at) : 0;
-          var hasData = !!(row && row.data && typeof row.data === 'object' && Object.keys(row.data).length);
-          if (hasData && srv > loc + 3000 && !sessionStorage.getItem(AKEY)) {
-            // server is newer: adopt it wholesale, then reload to re-init
-            try {
-              sessionStorage.setItem(AKEY, '1');
-              localStorage.setItem(STKEY, JSON.stringify(row.data));
-              bumpTs(srv);
-              location.reload();
-              return true;
-            } catch (e) { sessionStorage.removeItem(AKEY); }
+          var hasData = !!(row && row.data && typeof row.data === 'object' &&
+            !Array.isArray(row.data) && Object.keys(row.data).length);
+          if (hasData) {
+            /* Guest→account and stale-device merge is a UNION in both
+               directions. The old LWW path lost whichever side had the
+               older timestamp: guest coins/stats/profile when cloud was
+               newer, and cloud-only words when guest/local was newer. */
+            var KLm = window.KL;
+            if (KLm && KLm.applySyncPayload) {
+              var before = null;
+              try { before = localStorage.getItem(STKEY); } catch (e3) {}
+              try {
+                KLm.applySyncPayload(blobToPayload(row.data));
+                if (KLm.flushSave) KLm.flushSave();
+              } catch (e4) {}
+              var after = null;
+              try { after = localStorage.getItem(STKEY); } catch (e5) {}
+              if (after !== before || Math.abs(loc - srv) > 3000) {
+                bumpTs();
+                return Sync.push().then(function () { return false; });
+              }
+              return false;
+            }
+            if (srv > loc + 3000 && sessionStorage.getItem(AKEY) !== String(srv)) {
+              // Live layer not ready yet: adopt cloud, stash the FULL
+              // local payload (not only when words exist) for union merge.
+              try {
+                sessionStorage.setItem(AKEY, String(srv));
+                var locRaw = localStorage.getItem(STKEY), locBlob = null;
+                try { locBlob = locRaw ? JSON.parse(locRaw) : null; } catch (e2) {}
+                if (locBlob)
+                  sessionStorage.setItem('kiara.mergeAfterPull',
+                    JSON.stringify(blobToPayload(locBlob)));
+                localStorage.setItem(STKEY, JSON.stringify(row.data));
+                bumpTs(srv);
+                location.reload();
+                return true;
+              } catch (e) { sessionStorage.removeItem(AKEY); }
+            }
+            if (loc > srv + 3000) return Sync.push();
+            return false;
           }
-          if (hasData && srv <= loc + 3000 && loc > srv + 3000) return Sync.push();
           if (!hasData) return Sync.push(); // fresh account: upload what we have
           return false;
         })
@@ -232,67 +931,124 @@
   };
   Sync.onStateSaved = function () {
     if (!isLogged() || Sync.tableOk === false) return;
-    bumpTs();
+    bumpTs(); Sync.dirtyPush = true;
     clearTimeout(Sync.pushT);
-    Sync.pushT = setTimeout(function () { Sync.push(); }, 4000);
+    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); }, 4000);
+  };
+  Sync.onStateSavedRetry = function () {
+    clearTimeout(Sync.pushT);
+    Sync.pushT = setTimeout(function () {
+      Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
+    }, 15000);
   };
   function hiddenFlush() {
+    /* flush the live layer's debounced save first: on a fast reload the
+       last action may not have reached localStorage (or onStateSaved)
+       yet, and dirtyPush alone would skip both the write and the push */
+    if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+    /* only a real unsaved change pushes on hide; opening/backgrounding a
+       stale device must never overwrite newer cloud progress */
+    if (!Sync.dirtyPush) return;
     clearTimeout(Sync.pushT);
-    if (isLogged() && Sync.tableOk !== false) Sync.push();
+    if (isLogged() && Sync.tableOk !== false)
+      Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
   }
   window.addEventListener('pagehide', hiddenFlush);
+  window.addEventListener('beforeunload', hiddenFlush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) hiddenFlush(); });
 
   window.KiaraSync = Sync;
+  function setDisplayName(name) {
+    var nm = String(name || '').trim().slice(0, 60);
+    if (!nm) return Promise.resolve(false);
+    var s = getSess();
+    if (s) { s.name = nm; setSess(s); }
+    Sync.lastName = null; // next push retries even if this request fails
+    paintAccount();
+    if (!isLogged()) return Promise.resolve(false);
+    return Promise.all([
+      updateProfile({data: {display_name: nm}}).then(function () { return true; })
+        .catch(function () { return false; }),
+      patchProfileRow(uid(), {display_name: nm})
+    ]).then(function (r) {
+      var ok = r[0] && r[1];
+      if (ok) Sync.lastName = nm;
+      return ok;
+    });
+  }
+  function setDailyGoal(goal) {
+    var g = Math.floor(+goal);
+    if (!isLogged() || !(g >= 1 && g <= 200)) return Promise.resolve(false);
+    return patchProfileRow(uid(), {daily_goal: g});
+  }
+  window.KiaraAuth = {handleCallback: handleCallback, signInGoogle: signInGoogle,
+                      signInTelegram: signInTelegram, unlinkTelegram: unlinkTelegram, botSync: botSync,
+                      deleteAccount: deleteAccount, isLogged: isLogged,
+                      setDisplayName: setDisplayName, setDailyGoal: setDailyGoal,
+                      recoveryPending: recoveryPending};
 
   /* ── auth screens (settings-screen archetype, 853-unit design space) ──
      every rule is prefixed with the screen id: the dark theme re-issues the
      design's `*` reset as `html.kdark *` (0,1,1) which would otherwise beat
      bare class selectors (0,1,0) and flatten the whole layout in dark mode */
   var CSS = [
-    '#scr-login,#scr-signup{direction:rtl}',
-    '#scr-login .vtop,#scr-signup .vtop{position:sticky;top:0;z-index:30;',
+    '#scr-login,#scr-signup,#scr-forgot,#scr-reset{direction:rtl}',
+    '#scr-login .vtop,#scr-signup .vtop,#scr-forgot .vtop,#scr-reset .vtop{position:sticky;top:0;z-index:30;',
     '  background:rgba(248,247,244,.97);backdrop-filter:blur(30px)}',
-    '#scr-login .vrow,#scr-signup .vrow{height:96px;display:flex;align-items:center;',
+    '#scr-login .vrow,#scr-signup .vrow,#scr-forgot .vrow,#scr-reset .vrow{height:96px;display:flex;align-items:center;',
     '  justify-content:space-between;padding:0 46px}',
-    '#scr-login .mtxt,#scr-signup .mtxt{font-size:50px;font-weight:800;color:var(--ink);line-height:1}',
-    '#scr-login .kwrap,#scr-signup .kwrap{padding:20px 46px 60px}',
-    '#scr-login .khero,#scr-signup .khero{text-align:center;padding:44px 10px 10px}',
-    '#scr-login .khero .klogo,#scr-signup .khero .klogo{width:190px;height:190px;margin:0 auto;display:block}',
-    '#scr-login .khero b,#scr-signup .khero b{display:block;font-size:46px;color:var(--ink);margin-top:22px;',
+    '#scr-login .mtxt,#scr-signup .mtxt,#scr-forgot .mtxt,#scr-reset .mtxt{font-size:50px;font-weight:800;color:var(--ink);line-height:1}',
+    '#scr-login .kwrap,#scr-signup .kwrap,#scr-forgot .kwrap,#scr-reset .kwrap{padding:8px 46px 230px}',
+    '#scr-login .khero,#scr-signup .khero,#scr-forgot .khero,#scr-reset .khero{text-align:center;padding:16px 10px 6px}',
+    '#scr-login .khero .klogo,#scr-signup .khero .klogo,#scr-forgot .khero .klogo,#scr-reset .khero .klogo{width:190px;height:190px;margin:0 auto;display:block}',
+    '#scr-login .khero b,#scr-signup .khero b,#scr-forgot .khero b,#scr-reset .khero b{display:block;font-size:46px;color:var(--ink);margin-top:22px;',
     "  font-family:'Lalezar','Estedad',sans-serif;font-weight:400}",
-    '#scr-login .khero span,#scr-signup .khero span{display:block;font-size:27px;color:var(--mut);margin-top:12px;line-height:1.7}',
-    '#scr-login .kform,#scr-signup .kform{background:var(--panel);border-radius:36px;padding:40px 38px;margin-top:44px;',
+    '#scr-login .khero span,#scr-signup .khero span,#scr-forgot .khero span,#scr-reset .khero span{display:block;font-size:27px;color:var(--mut);margin-top:12px;line-height:1.7}',
+    '#scr-login .kform,#scr-signup .kform,#scr-forgot .kform,#scr-reset .kform{background:var(--panel);border-radius:36px;padding:32px 38px;margin-top:28px;',
     '  box-shadow:0 24px 44px rgba(120,105,70,.12)}',
-    '#scr-login .klab,#scr-signup .klab{font-size:26px;font-weight:700;color:var(--mut);margin:0 8px 14px}',
-    '#scr-login .kin,#scr-signup .kin{width:100%;height:118px;border-radius:32px;border:3px solid rgba(120,105,70,.25);',
+    '#scr-login .klab,#scr-signup .klab,#scr-forgot .klab,#scr-reset .klab{font-size:26px;font-weight:700;color:var(--mut);margin:0 8px 14px}',
+    '#scr-login .kin,#scr-signup .kin,#scr-forgot .kin,#scr-reset .kin{width:100%;height:104px;border-radius:32px;border:3px solid rgba(120,105,70,.25);',
     '  background:var(--bg);padding:0 40px;font-size:31px;font-family:inherit;color:var(--ink);',
-    '  outline:none;box-sizing:border-box;margin-bottom:30px;direction:ltr;text-align:left}',
-    '#scr-login .kin::placeholder,#scr-signup .kin::placeholder{color:var(--mut);opacity:.75}',
-    '#scr-login .kin:focus,#scr-signup .kin:focus{border-color:var(--gold-d)}',
-    '#scr-login .kbtn,#scr-signup .kbtn{width:100%;height:124px;border:0;border-radius:999px;background:var(--gold);',
+    '  outline:none;box-sizing:border-box;margin-bottom:22px;direction:ltr;text-align:left}',
+    '#scr-login .kin::placeholder,#scr-signup .kin::placeholder,#scr-forgot .kin::placeholder,#scr-reset .kin::placeholder{color:var(--mut);opacity:.75}',
+    '#scr-login .kin:focus,#scr-signup .kin:focus,#scr-forgot .kin:focus,#scr-reset .kin:focus{border-color:var(--gold-d)}',
+    '#scr-login .kbtn,#scr-signup .kbtn,#scr-forgot .kbtn,#scr-reset .kbtn{width:100%;height:110px;border:0;border-radius:999px;background:var(--gold);',
     '  color:#29261F;font-size:33px;font-weight:800;font-family:inherit;cursor:pointer;',
     '  box-shadow:0 16px 30px rgba(255,183,0,.35);transition:transform .12s ease;margin-top:8px}',
-    '#scr-login .kbtn:active,#scr-signup .kbtn:active{transform:scale(.97)}',
-    '#scr-login .kbtn[disabled],#scr-signup .kbtn[disabled]{opacity:.6}',
-    '#scr-login .kalt,#scr-signup .kalt{text-align:center;margin-top:36px}',
-    '#scr-login .kalt a,#scr-signup .kalt a,#scr-login .kalt button,#scr-signup .kalt button{background:none;border:0;padding:0;',
+    '#scr-login .kbtn:active,#scr-signup .kbtn:active,#scr-forgot .kbtn:active,#scr-reset .kbtn:active{transform:scale(.97)}',
+    '#scr-login .kbtn[disabled],#scr-signup .kbtn[disabled],#scr-forgot .kbtn[disabled],#scr-reset .kbtn[disabled]{opacity:.6}',
+    '#scr-login .kalt,#scr-signup .kalt,#scr-forgot .kalt,#scr-reset .kalt{text-align:center;margin-top:26px}',
+    '#scr-login .kalt a,#scr-signup .kalt a,#scr-forgot .kalt a,#scr-reset .kalt a,#scr-login .kalt button,#scr-signup .kalt button,#scr-forgot .kalt button,#scr-reset .kalt button{background:none;border:0;padding:0;',
     '  font-family:inherit;cursor:pointer;font-size:27px;font-weight:700;color:var(--gold-d);text-decoration:underline;text-underline-offset:6px}',
-    '#scr-login .kalt p,#scr-signup .kalt p{font-size:25px;color:var(--mut);margin:0 0 10px}',
-    '#scr-login .kguest,#scr-signup .kguest{display:block;width:100%;text-align:center;background:none;border:0;padding:26px 0 0;',
-    '  font-family:inherit;font-size:26px;font-weight:700;color:var(--mut);cursor:pointer;margin-top:30px;text-decoration:underline;text-underline-offset:6px}',
-    '#scr-login .kerr,#scr-signup .kerr{font-size:25px;color:#C4402F;background:rgba(196,64,47,.08);border-radius:24px;',
+    '#scr-login .kalt p,#scr-signup .kalt p,#scr-forgot .kalt p,#scr-reset .kalt p{font-size:25px;color:var(--mut);margin:0 0 10px}',
+    '#scr-login .kguest,#scr-signup .kguest,#scr-forgot .kguest,#scr-reset .kguest{display:block;width:100%;text-align:center;background:none;border:0;padding:14px 0 0;',
+    '  font-family:inherit;font-size:26px;font-weight:700;color:var(--mut);cursor:pointer;margin-top:20px;text-decoration:underline;text-underline-offset:6px}',
+    '#scr-login .kerr,#scr-signup .kerr,#scr-forgot .kerr,#scr-reset .kerr{font-size:25px;color:#C4402F;background:rgba(196,64,47,.08);border-radius:24px;',
     '  padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
-    '#scr-login .kerr.on,#scr-signup .kerr.on{display:block}',
-    'html.kdark #scr-login .vtop,html.kdark #scr-signup .vtop{background:rgba(22,20,17,.97)}',
-    'html.kdark #scr-login .kform,html.kdark #scr-signup .kform{box-shadow:0 24px 44px rgba(0,0,0,.4)}',
-    'html.kdark #scr-login .kin,html.kdark #scr-signup .kin{background:#26221B;border-color:rgba(160,140,90,.28)}',
-    'html.kdark #scr-login .kerr,html.kdark #scr-signup .kerr{color:#FF8A70;background:rgba(255,138,112,.1)}'
+    '#scr-login .kerr.on,#scr-signup .kerr.on,#scr-forgot .kerr.on,#scr-reset .kerr.on{display:block}',
+    '#scr-login .kdiv,#scr-signup .kdiv,#scr-forgot .kdiv,#scr-reset .kdiv{display:flex;align-items:center;gap:22px;margin:26px 4px 22px;color:var(--mut);font-size:25px;font-weight:700}',
+    '#scr-login .kdiv:before,#scr-signup .kdiv:before,#scr-forgot .kdiv:before,#scr-reset .kdiv:before,#scr-login .kdiv:after,#scr-signup .kdiv:after,#scr-forgot .kdiv:after,#scr-reset .kdiv:after{content:"";flex:1;height:3px;border-radius:99px;background:rgba(120,105,70,.18)}',
+    '#scr-login .ksoc,#scr-signup .ksoc,#scr-forgot .ksoc,#scr-reset .ksoc{width:100%;height:104px;border-radius:999px;border:3px solid rgba(120,105,70,.25);background:var(--panel);color:var(--ink);font-size:31px;font-weight:800;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:18px;transition:transform .12s ease}',
+    '#scr-login .ksoc:active,#scr-signup .ksoc:active,#scr-forgot .ksoc:active,#scr-reset .ksoc:active{transform:scale(.97)}',
+    '#scr-login .ksoc svg,#scr-signup .ksoc svg,#scr-forgot .ksoc svg,#scr-reset .ksoc svg{width:44px;height:44px;flex:none}',
+    '#scr-login .k-tg-status,#scr-signup .k-tg-status,#scr-forgot .k-tg-status,#scr-reset .k-tg-status{display:none;font-size:26px;color:var(--mut);background:rgba(255,183,0,.1);border-radius:24px;padding:22px 28px;margin-bottom:26px;line-height:1.8;text-align:center}',
+    '#scr-login .k-tg-status.on,#scr-signup .k-tg-status.on,#scr-forgot .k-tg-status.on,#scr-reset .k-tg-status.on{display:block}',
+    'html.kdark #scr-login .ksoc,html.kdark #scr-signup .ksoc,html.kdark #scr-forgot .ksoc,html.kdark #scr-reset .ksoc{border-color:rgba(160,140,90,.28)}',
+    'html.kdark #scr-login .vtop,html.kdark #scr-signup .vtop,html.kdark #scr-forgot .vtop,html.kdark #scr-reset .vtop{background:rgba(22,20,17,.97)}',
+    'html.kdark #scr-login .kform,html.kdark #scr-signup .kform,html.kdark #scr-forgot .kform,html.kdark #scr-reset .kform{box-shadow:0 24px 44px rgba(0,0,0,.4)}',
+    'html.kdark #scr-login .kin,html.kdark #scr-signup .kin,html.kdark #scr-forgot .kin,html.kdark #scr-reset .kin{background:#26221B;border-color:rgba(160,140,90,.28)}',
+    'html.kdark #scr-login .kerr,html.kdark #scr-signup .kerr,html.kdark #scr-forgot .kerr,html.kdark #scr-reset .kerr{color:#FF8A70;background:rgba(255,138,112,.1)}',
+    '#scr-login .kinfo,#scr-signup .kinfo,#scr-forgot .kinfo,#scr-reset .kinfo{font-size:25px;color:#7A5A00;background:rgba(255,183,0,.14);border-radius:24px;padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
+    '#scr-login .kinfo.on,#scr-signup .kinfo.on,#scr-forgot .kinfo.on,#scr-reset .kinfo.on{display:block}',
+    'html.kdark #scr-login .kinfo,html.kdark #scr-signup .kinfo,html.kdark #scr-forgot .kinfo,html.kdark #scr-reset .kinfo{color:#FFD97A;background:rgba(255,183,0,.12)}',
+    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
   ].join('\n');
   var MOON = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M20.7 15.1A8.8 8.8 0 0 1 9 3.4 9.3 9.3 0 1 0 20.7 15.1z"/></svg>';
   var USER = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M12 12.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8zm0 2.2c-4.1 0-7.6 2.4-7.6 5.4 0 .8.7 1.4 1.5 1.4h12.2c.8 0 1.5-.6 1.5-1.4 0-3-3.5-5.4-7.6-5.4z"/></svg>';
   var CLOUD = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M18.3 10.1A6.4 6.4 0 0 0 5.8 9 5.2 5.2 0 0 0 6.5 19.3h11.2a4.6 4.6 0 0 0 .6-9.2z"/></svg>';
 
+  var GLOGO = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>';
+  var TGLOGO = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#229ED9"/><path fill="#fff" d="M35.6 14.2 12.9 22.9c-.8.3-.8 1.5.1 1.8l5.7 1.8 2.2 6.9c.2.7 1.1.9 1.7.4l3.1-3 5.9 4.3c.6.5 1.6.1 1.8-.7l3.6-19c.2-1-.7-1.7-1.4-1.2zM20.6 25.5l12.7-8-9.7 9.1-.4 4-2.6-5.1z"/></svg>';
   function buildScreens() {
     if (document.getElementById('scr-login')) return;
     var style = document.createElement('style');
@@ -314,14 +1070,20 @@
           '</div>' +
         '</header>' +
         '<div class="kwrap">' +
-          '<div class="khero"><b>خوش برگشتی!</b><span>با حسابت ادامه بده تا پیشرفتت <br>هوا-همیشه همراهت باشه</span></div>' +
+          '<div class="khero"><b>خوش برگشتی!</b><span>با حسابت ادامه بده تا پیشرفتت <br>همیشه همراهت باشه</span></div>' +
           '<div class="kform">' +
-            '<div class="kerr" id="k-lerr"></div>' +
-            '<div class="klab">ایمیل</div>' +
+            '<div class="kerr" id="k-lerr" role="alert" aria-live="polite"></div>' +
+            '<div class="kinfo" id="k-linfo" role="status" aria-live="polite"></div>' +
+            '<label class="klab" for="k-lemail">ایمیل</label>' +
             '<input class="kin" id="k-lemail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
-            '<div class="klab">رمز عبور</div>' +
+            '<label class="klab" for="k-lpass">رمز عبور</label>' +
             '<input class="kin" id="k-lpass" type="password" autocomplete="current-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-lgo">ورود</button>' +
+            '<button class="kforgot" id="k-go-forgot">رمزت رو فراموش کردی؟</button>' +
+            '<div class="kdiv">یا</div>' +
+            '<div class="k-tg-status"></div>' +
+            '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>حساب نداری؟</p><button id="k-go-signup">بیا یه حساب بسازیم!</button></div>' +
           '<button class="kguest" id="k-guest">فعلاً بدون حساب ادامه بده</button>' +
@@ -337,17 +1099,66 @@
         '<div class="kwrap">' +
           '<div class="khero"><b>سلام رفیق!</b><span>چند ثانیه وقت بذار تا پیشرفتت <br>روی همه‌ی گوشی‌هات بمونه</span></div>' +
           '<div class="kform">' +
-            '<div class="kerr" id="k-serr"></div>' +
-            '<div class="klab">اسمت چیست؟</div>' +
-            '<input class="kin" id="k-sname" type="text" autocomplete="name" placeholder="مثلاً: زیبان‌آموز" style="direction:rtl;text-align:right">' +
-            '<div class="klab">ایمیل</div>' +
+            '<div class="kerr" id="k-serr" role="alert" aria-live="polite"></div>' +
+            '<div class="kinfo" id="k-sinfo" role="status" aria-live="polite"></div>' +
+            '<label class="klab" for="k-sname">اسمت چیست؟</label>' +
+            '<input class="kin" id="k-sname" type="text" autocomplete="name" placeholder="مثلاً: زبان‌آموز" style="direction:rtl;text-align:right">' +
+            '<label class="klab" for="k-semail">ایمیل</label>' +
             '<input class="kin" id="k-semail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
-            '<div class="klab">رمز عبور (حداقل ۶ حرف)</div>' +
-            '<input class="kin" id="k-spass" type="password" autocomplete="new-password" placeholder="••••••••">' +
+            '<label class="klab" for="k-spass">رمز عبور (حداقل ۸ حرف)</label>' +
+            '<input class="kin" id="k-spass" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
+            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
+            '<div class="kdiv">یا</div>' +
+            '<div class="k-tg-status"></div>' +
+            '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>قبلاً ثبت‌نام کردی؟</p><button id="k-go-login">ورود</button></div>' +
           '<button class="kguest" id="k-guest2">فعلاً بدون حساب ادامه بده</button>' +
+        '</div>' +
+      '</div></div></div></section>' +
+      '<section class="scr" id="scr-forgot"><div class="scroll0"><div class="spacer0"><div class="stage0">' +
+        '<header class="vtop">' + status +
+          '<div class="vrow" style="direction:rtl">' + backHtml +
+            '<div class="mtxt">بازیابی رمز</div>' +
+            '<span style="width:88px;flex:none"></span>' +
+          '</div>' +
+        '</header>' +
+        '<div class="kwrap">' +
+          '<div class="khero"><b>رمزت رو دوباره بگیر</b><span>ایمیلت رو بنویس؛ لینک بازیابی می‌فرستیم.<br>لینک رو روی همین گوشی باز کن</span></div>' +
+          '<div class="kform">' +
+            '<div class="kerr" id="k-ferr" role="alert" aria-live="polite"></div>' +
+            '<div class="kinfo" id="k-finfo" role="status" aria-live="polite"></div>' +
+            '<label class="klab" for="k-femail">ایمیل</label>' +
+            '<input class="kin" id="k-femail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
+            '<button class="kbtn" id="k-fgo">ارسال لینک بازیابی</button>' +
+          '</div>' +
+          '<div class="kalt"><p>رمزت یادت اومد؟</p><button id="k-forgot-login">ورود</button></div>' +
+        '</div>' +
+      '</div></div></div></section>' +
+      '<section class="scr" id="scr-reset"><div class="scroll0"><div class="spacer0"><div class="stage0">' +
+        '<header class="vtop">' + status +
+          '<div class="vrow" style="direction:rtl">' + backHtml +
+            '<div class="mtxt">رمز تازه</div>' +
+            '<span style="width:88px;flex:none"></span>' +
+          '</div>' +
+        '</header>' +
+        '<div class="kwrap">' +
+          '<div class="khero"><b>یه رمز تازه بذار</b><span id="k-reset-sub">حداقل ۸ حرف؛ این بار یه جای امن نگهش دار</span></div>' +
+          '<div class="kform">' +
+            '<div class="kerr" id="k-rerr" role="alert" aria-live="polite"></div>' +
+            '<div id="k-rcur-wrap" style="display:none">' +
+              '<label class="klab" for="k-rcur">رمز فعلی</label>' +
+              '<input class="kin" id="k-rcur" type="password" autocomplete="current-password" placeholder="••••••••">' +
+            '</div>' +
+            '<label class="klab" for="k-rpass">رمز تازه (حداقل ۸ حرف)</label>' +
+            '<input class="kin" id="k-rpass" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
+            '<label class="klab" for="k-rpass2">تکرار رمز تازه</label>' +
+            '<input class="kin" id="k-rpass2" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
+            '<button class="kbtn" id="k-rgo">ذخیره رمز تازه</button>' +
+          '</div>' +
+          '<button class="kguest" id="k-rcancel">بی‌خیال، برگرد</button>' +
         '</div>' +
       '</div></div></div></section>';
     var frag = document.createDocumentFragment();
@@ -357,10 +1168,16 @@
 
   function errMsg(e) {
     var m = String((e && e.message) || '');
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return 'اینترنت در دسترس نیست؛ دوباره تلاش کن';
+    /* timedFetch's 15s abort surfaces as a raw English AbortError /
+       «Load failed» (Safari) — that is a network failure, say so */
+    if ((e && e.name === 'AbortError') ||
+        /Failed to fetch|NetworkError|network|aborted|Load failed/i.test(m))
+      return 'اینترنت در دسترس نیست؛ دوباره تلاش کن';
     if (/Invalid login|invalid_grant/i.test(m)) return 'ایمیل یا رمز عبور درست نیست';
     if (/already registered|already exists|duplicate/i.test(m)) return 'این ایمیل قبلاً ثبت شده؛ وارد شو';
-    if (/Password should be|at least/i.test(m)) return 'رمز عبور باید حداقل ۶ حرف باشد';
+    if (/Email not confirmed/i.test(m)) return 'اول ایمیلت رو تأیید کن؛ لینک تأیید توی صندوق ورودیته';
+    if (/Password should be|at least|weak/i.test(m)) return 'رمز عبور باید حداقل ۸ حرف باشد';
+    if (/same.*password|different from the old/i.test(m)) return 'رمز تازه باید با رمز قبلی فرق داشته باشه';
     if (/valid email|unable to validate/i.test(m)) return 'ایمیل معتبر نیست';
     if (/rate limit|Too many/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
     if (/Database error|saving error/i.test(m)) return 'خطای سرور؛ کمی بعد دوباره تلاش کن';
@@ -371,6 +1188,16 @@
     btn.disabled = !!on;
     if (label) btn.textContent = on ? 'یه لحظه…' : label;
   }
+  function showInfo(id, text) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.textContent = text;
+    box.classList.add('on');
+  }
+  function hideBox(id) {
+    var box = document.getElementById(id);
+    if (box) box.classList.remove('on');
+  }
   function showErr(id, e) {
     var box = document.getElementById(id);
     if (!box) return;
@@ -380,6 +1207,25 @@
 
   function afterAuth(kind) {
     setGuest(false);
+    var sess0 = getSess(), m0 = meta();
+    if (sess0 && sess0.uid && m0.owner && m0.owner !== sess0.uid) {
+      // A different account on this phone must never inherit (or upload)
+      // the previous account's local progress. Guest progress has no owner
+      // and still merges into the first account, as intended.
+      try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
+      [STKEY, BKEY, AKEY].forEach(function (k) {
+        try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
+      });
+      try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
+      if (N && N.saveBackup) { try { N.saveBackup(''); } catch (e) {} }
+      try { localStorage.setItem(YKEY, JSON.stringify({owner: sess0.uid})); } catch (e) {}
+      location.reload();
+      return;
+    }
+    if (sess0 && sess0.uid && !m0.owner) {
+      m0.owner = sess0.uid;
+      try { localStorage.setItem(YKEY, JSON.stringify(m0)); } catch (e) {}
+    }
     sessionStorage.removeItem(AKEY);
     var s = getSess();
     var done = function () {
@@ -388,23 +1234,120 @@
       pushTheme();
     };
     if (!s) { done(); return; }
+    if (s.name && window.KL) {
+      /* The name just entered/confirmed for this account wins over a
+         stale guest display name; Telegram (no name) keeps the guest one. */
+      try { KL.adoptName && KL.adoptName(s.name, true); } catch (e) {}
+    }
     Sync.pull(true).then(function (adopted) {
       if (adopted) return; // reload happens inside pull
-      if (s.name && K && window.KL) {
-        // let the live layer adopt the account name if the local one is empty
-        try { KL.adoptName && KL.adoptName(s.name); } catch (e) {}
-      }
-      done();
+      return pullProfileRow(s.uid).then(function (row) {
+        if (row && window.KL && KL.adoptProfile) {
+          try { KL.adoptProfile(row); } catch (e) {}
+        }
+        botSync(true); // merge @kiaraENbot progress into this account
+        done();
+      });
     }).catch(done);
   }
 
+  var authBound = false;
   function bindAuth() {
+    /* bindAuth runs at load AND again from wire(): without this guard
+       every auth button carried two click listeners, so one tap sent
+       two sign-in/sign-up/recovery requests (busy-disable does not
+       stop the second listener on the same event) */
+    if (authBound || !document.getElementById('k-lgo')) return;
+    authBound = true;
     function on(id, fn) {
       var el = document.getElementById(id);
       if (el) el.addEventListener('click', function (e) { e.preventDefault(); fn(e); });
     }
+    $$('.k-google').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        signInGoogle().catch(function () { tgStatus('ورود با گوگل هنوز فعال نشده.'); });
+      });
+    });
+    $$('.k-telegram').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.preventDefault(); signInTelegram('login'); });
+    });
     on('k-go-signup', function () { if (K) K.go('signup', false); });
     on('k-go-login', function () { if (K) K.go('login', false); });
+    on('k-go-forgot', function () {
+      var le = document.getElementById('k-lemail'), fe = document.getElementById('k-femail');
+      if (le && fe && le.value) fe.value = le.value;
+      if (K) K.go('forgot', false);
+    });
+    on('k-forgot-login', function () { if (K) K.go('login', false); });
+    var forgotCooldownUntil = 0;
+    on('k-fgo', function () {
+      var email = ((document.getElementById('k-femail') || {}).value || '').trim();
+      hideBox('k-ferr'); hideBox('k-finfo');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+        return showErr('k-ferr', { message: 'ایمیل معتبر نیست' });
+      if (Date.now() < forgotCooldownUntil)
+        return showInfo('k-finfo', 'لینک تازه فرستاده شده؛ صندوق ورودی و اسپم رو چک کن و کمی صبر کن');
+      var btn = document.getElementById('k-fgo');
+      busy(btn, true, 'ارسال لینک بازیابی');
+      requestRecovery(email).then(function () {
+        forgotCooldownUntil = Date.now() + 60000;
+        busy(btn, false, 'ارسال لینک بازیابی');
+        // Neutral wording: never reveal whether the account exists.
+        showInfo('k-finfo', 'اگه حسابی با این ایمیل باشه، لینک بازیابی رفت توی صندوق ورودیت. لینک رو روی همین گوشی باز کن؛ ممکنه چند دقیقه طول بکشه');
+      }).catch(function (e) {
+        busy(btn, false, 'ارسال لینک بازیابی');
+        if (e && e.status === 429) {
+          forgotCooldownUntil = Date.now() + 60000;
+          showInfo('k-finfo', 'چند بار درخواست دادی؛ کمی صبر کن و صندوق ورودی و اسپم رو چک کن');
+        } else showErr('k-ferr', e);
+      });
+    });
+    on('k-resend', function () {
+      var email = ((document.getElementById('k-semail') || {}).value || '').trim();
+      hideBox('k-serr'); hideBox('k-sinfo');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+        return showErr('k-serr', { message: 'اول ایمیلت رو بنویس، بعد دوباره بفرست' });
+      resendConfirm(email).then(function () {
+        showInfo('k-sinfo', 'اگه حسابی با این ایمیل منتظر تأیید باشه، لینک تأیید دوباره رفت. لینک رو روی همین گوشی باز کن');
+      }).catch(function (e) {
+        if (e && e.status === 429) showInfo('k-sinfo', 'چند بار درخواست دادی؛ کمی صبر کن و اسپم رو هم چک کن');
+        else showErr('k-serr', e);
+      });
+    });
+    on('k-rgo', function () {
+      var pw = (document.getElementById('k-rpass') || {}).value || '';
+      var pw2 = (document.getElementById('k-rpass2') || {}).value || '';
+      var cur = (document.getElementById('k-rcur') || {}).value || '';
+      hideBox('k-rerr');
+      if (!isLogged()) return showErr('k-rerr', { message: 'نشستت تموم شده؛ دوباره لینک بازیابی بگیر' });
+      if (!recoveryPending() && !cur)
+        return showErr('k-rerr', { message: 'رمز فعلی رو بنویس' });
+      if (pw.length < 8) return showErr('k-rerr', { message: 'رمز تازه باید حداقل ۸ حرف باشد' });
+      if (pw !== pw2) return showErr('k-rerr', { message: 'تکرار رمز با رمز تازه یکی نیست' });
+      if (cur && pw === cur) return showErr('k-rerr', { message: 'رمز تازه باید با رمز فعلی فرق داشته باشه' });
+      var btn = document.getElementById('k-rgo');
+      busy(btn, true, 'ذخیره رمز تازه');
+      setNewPassword(pw, recoveryPending() ? '' : cur).then(function () {
+        busy(btn, false, 'ذخیره رمز تازه');
+        ['k-rpass', 'k-rpass2', 'k-rcur'].forEach(function (id) {
+          var el = document.getElementById(id); if (el) el.value = '';
+        });
+        if (K) K.toast('رمزت عوض شد ✅');
+        afterAuth('in');
+      }).catch(function (e) {
+        busy(btn, false, 'ذخیره رمز تازه');
+        showErr('k-rerr', /Invalid login/i.test(String(e && e.message))
+          ? { message: 'رمز فعلی درست نیست' } : e);
+      });
+    });
+    on('k-rcancel', function () {
+      if (recoveryPending()) {
+        // Cancelling recovery must not leave a live recovery session.
+        signOut(); setGuest(false);
+        if (K) { K.go('login', false); K.toast('بازیابی لغو شد؛ با رمز قبلی وارد شو یا دوباره لینک بگیر'); }
+      } else if (K) K.go('settings', false);
+    });
     on('k-guest', guestGo);
     on('k-guest2', guestGo);
     on('k-lgo', function () {
@@ -413,7 +1356,7 @@
       var box = document.getElementById('k-lerr');
       if (box) box.classList.remove('on');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return showErr('k-lerr', { message: 'ایمیل معتبر نیست' });
-      if (pw.length < 6) return showErr('k-lerr', { message: 'رمز عبور باید حداقل ۶ حرف باشد' });
+      if (!pw) return showErr('k-lerr', { message: 'رمز عبور رو بنویس' });
       busy(document.getElementById('k-lgo'), true, 'ورود');
       signIn(email.trim(), pw)
         .then(function () { busy(document.getElementById('k-lgo'), false, 'ورود'); afterAuth('in'); })
@@ -425,13 +1368,18 @@
       var pw = (document.getElementById('k-spass') || {}).value || '';
       if (name.trim().length < 2) return showErr('k-serr', { message: 'اسمت را بنویس (حداقل ۲ حرف)' });
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return showErr('k-serr', { message: 'ایمیل معتبر نیست' });
-      if (pw.length < 6) return showErr('k-serr', { message: 'رمز عبور باید حداقل ۶ حرف باشد' });
+      if (pw.length < 8) return showErr('k-serr', { message: 'رمز عبور باید حداقل ۸ حرف باشد' });
       busy(document.getElementById('k-sgo'), true, 'ساختن حساب');
+      hideBox('k-serr'); hideBox('k-sinfo');
       signUp(email.trim(), pw, name.trim())
-        .then(function () {
-          var s = getSess();
-          if (s) { s.name = name.trim(); setSess(s); }
+        .then(function (r) {
           busy(document.getElementById('k-sgo'), false, 'ساختن حساب');
+          if (r && r.confirm) {
+            showInfo('k-sinfo', 'حسابت ساخته شد؛ لینک تأیید رفت توی صندوق ورودیت. لینک رو روی همین گوشی باز کن تا وارد بشی');
+            return;
+          }
+          var s = getSess();
+          if (s) { s.name = name.trim().slice(0, 60); setSess(s); }
           afterAuth('up');
         })
         .catch(function (e) { busy(document.getElementById('k-sgo'), false, 'ساختن حساب'); showErr('k-serr', e); });
@@ -480,6 +1428,29 @@
         ref.parentNode.insertBefore(row2, ref);
       }
     }
+    var tgRow = document.getElementById('s-telegram');
+    if (!tgRow && acct) {
+      var row3 = document.createElement('div');
+      row3.className = 'mrow';
+      row3.id = 's-telegram';
+      row3.style.cursor = 'pointer';
+      row3.innerHTML = TGLOGO.replace('<svg ', '<svg class="mic" ') +
+        '<div class="mtxt"><b id="k-tg-t">اتصال تلگرام</b><span id="k-tg-s">پیشرفت ربات و اپ یکی بشه</span></div>' +
+        '<span class="val" id="k-tg-v"></span>';
+      acct.parentNode.insertBefore(row3, acct.nextSibling);
+    }
+    var pwRow = document.getElementById('s-password');
+    if (!pwRow && acct) {
+      var row4 = document.createElement('div');
+      row4.className = 'mrow';
+      row4.id = 's-password';
+      row4.style.cursor = 'pointer';
+      row4.innerHTML = CLOUD +
+        '<div class="mtxt"><b>تغییر رمز عبور</b><span>با رمز فعلی، یه رمز تازه بذار</span></div>' +
+        '<span class="val"></span>';
+      var anchorRow = document.getElementById('s-telegram') || acct;
+      anchorRow.parentNode.insertBefore(row4, anchorRow.nextSibling);
+    }
     // account card gets a cloud icon row subtitle when logged in
     paintAccount();
   }
@@ -500,10 +1471,56 @@
       val.textContent = '';
     }
     paintDark();
+    var pwRow2 = document.getElementById('s-password');
+    if (pwRow2) pwRow2.style.display = isLogged() ? '' : 'none';
+    var tgT = document.getElementById('k-tg-t');
+    if (tgT && !isLogged()) {
+      /* sign-out paths without a reload (recovery cancel, expired
+         session) left «تلگرام وصل است @user ✅» painted for the next
+         guest on this phone — reset the row like the account row */
+      var tgS0 = document.getElementById('k-tg-s');
+      var tgV0 = document.getElementById('k-tg-v');
+      tgT.textContent = 'اتصال تلگرام';
+      if (tgS0) tgS0.textContent = 'پیشرفت ربات و اپ یکی بشه';
+      if (tgV0) tgV0.textContent = '';
+    }
+    if (tgT && isLogged()) {
+      telegramLinkRow().then(function (row) {
+        var sub2 = document.getElementById('k-tg-s');
+        var val2 = document.getElementById('k-tg-v');
+        if (!sub2) return;
+        if (row) {
+          tgT.textContent = 'تلگرام وصل است';
+          sub2.textContent = row.telegram_username ? '@' + row.telegram_username : 'پیشرفت ربات و اپ همگام است';
+          if (val2) val2.textContent = '✅';
+        } else {
+          tgT.textContent = 'اتصال تلگرام';
+          sub2.textContent = 'پیشرفت ربات و اپ یکی بشه';
+          if (val2) val2.textContent = '';
+        }
+      });
+    }
   }
   function doLogout() {
     if (!K) return;
     if (isLogged()) {
+      /* unsynced progress must reach the cloud BEFORE the session is
+         dropped: signing out inside the 4s debounce (or offline)
+         stranded it locally, and a different account signing in next
+         wiped it in the owner-mismatch guard */
+      if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+      if (Sync.dirtyPush) {
+        K.toast('در حال همگام‌سازی پیشرفتت…');
+        Sync.push().then(function (ok) {
+          if (!ok) {
+            K.toast('همگام‌سازی نشد؛ اینترنت رو چک کن و دوباره خارج شو تا پیشرفتت گم نشه');
+            return;
+          }
+          Sync.dirtyPush = false;
+          doLogout();
+        });
+        return;
+      }
       signOut();
       setGuest(false);
       K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
@@ -527,6 +1544,24 @@
     } else if (hit('#s-logout')) {
       stop(); e.stopImmediatePropagation();
       doLogout();
+    } else if (hit('#s-telegram')) {
+      stop(); e.stopImmediatePropagation();
+      if (!isLogged()) { if (K) K.go('login', false); }
+      else telegramLinkRow().then(function (row) {
+        if (!row) { signInTelegram('link'); return; }
+        var now = Date.now();
+        if (now - (window.__kTgUnlinkAt || 0) < 6000) {
+          window.__kTgUnlinkAt = 0; unlinkTelegram();
+        } else {
+          window.__kTgUnlinkAt = now;
+          botSync(true);
+          if (K) K.toast('همگام‌سازی با ربات… برای جدا کردن تلگرام دوباره بزن');
+        }
+      });
+    } else if (hit('#s-password')) {
+      stop(); e.stopImmediatePropagation();
+      if (!isLogged()) { if (K) K.go('login', false); }
+      else if (K) K.go('reset', false);
     } else if (hit('#s-acct')) {
       stop();
       if (!isLogged()) { if (K) K.go('login', false); }
@@ -536,13 +1571,27 @@
 
   /* ── wire into the live layer (after its IIFE ran) ── */
   function paintAuthChrome(scr) {
-    var auth = scr === 'login' || scr === 'signup';
+    var auth = ['login', 'signup', 'forgot', 'reset'].indexOf(scr) >= 0;
     // the shared bottom nav does not belong on the account screens
     $$('.nav').forEach(function (n) { n.style.visibility = auth ? 'hidden' : ''; });
     // the cushion back button only leaves the auth screens when allowed
+    if (scr === 'reset') {
+      var curWrap = document.getElementById('k-rcur-wrap');
+      if (curWrap) curWrap.style.display = recoveryPending() ? 'none' : '';
+      var rsub = document.getElementById('k-reset-sub');
+      if (rsub) rsub.textContent = recoveryPending()
+        ? 'لینک بازیابی تأیید شد؛ حداقل ۸ حرف، این بار یه جای امن نگهش دار'
+        : 'اول رمز فعلی، بعد رمز تازه (حداقل ۸ حرف)';
+    }
     $$('#scr-' + scr + ' .vrow .sback').forEach(function (b) {
-      b.style.visibility = canLeave() ? 'visible' : 'hidden';
-      b.onclick = function (ev) { ev.preventDefault(); if (canLeave()) K.go('home', false); };
+      var show = scr === 'forgot' ? true : scr === 'reset' ? !recoveryPending() : canLeave();
+      b.style.visibility = show ? 'visible' : 'hidden';
+      b.onclick = function (ev) {
+        ev.preventDefault();
+        if (scr === 'forgot') K.go('login', false);
+        else if (scr === 'reset') { if (!recoveryPending()) K.go('settings', false); }
+        else if (canLeave()) K.go('home', false);
+      };
     });
     if (auth) paintAccount();
   }
@@ -556,17 +1605,19 @@
     var KL = window.KL;
     if (!KL) return;
 
-    KL.homeScr = function () { return canLeave() ? 'home' : 'login'; };
+    KL.homeScr = function () { return recoveryPending() ? 'reset' : canLeave() ? 'home' : 'login'; };
     KL.canLeave = canLeave;
 
     var prevBefore = KL.beforeGo, prevAfter = KL.afterGo, prevResume = KL.onResume;
-    var FREE = ['login', 'signup', 'help'];
+    var FREE = ['login', 'signup', 'forgot', 'help'];
     KL.beforeGo = function (scr, push) {
+      if (recoveryPending() && scr !== 'reset') return 'reset';
+      if (scr === 'reset' && !isLogged()) return 'login';
       if (AUTH_OK && !canLeave() && FREE.indexOf(scr) < 0) {
         K.toast('اول وارد حسابت شو یا مهمان باش');
         return 'login';
       }
-      if ((scr === 'login' || scr === 'signup') && isLogged()) return 'home';
+      if ((scr === 'login' || scr === 'signup' || scr === 'forgot') && isLogged()) return 'home';
       return prevBefore ? prevBefore(scr, push) : undefined;
     };
     KL.afterGo = function (scr) {
@@ -576,18 +1627,25 @@
     KL.onResume = function () {
       if (prevResume) prevResume();
       Sync.pull(false);
+      botSync(false);
       pushTheme();
     };
-    KL.adoptName = function (name) {
-      // let the live layer show the account name if the local profile is empty
+    if (!KL.adoptName) KL.adoptName = function (name) {
       try {
         var raw = localStorage.getItem(STKEY);
         var st = raw ? JSON.parse(raw) : null;
-        if (st && !st.name) { st.name = name; localStorage.setItem(STKEY, JSON.stringify(st)); }
+        if (st && typeof st === 'object' && !Array.isArray(st) && !st.name) {
+          st.name = name; localStorage.setItem(STKEY, JSON.stringify(st));
+        }
       } catch (e) {}
     };
 
-    if (isLogged()) Sync.pull(false);
+    if (isLogged()) {
+      Sync.pull(false);
+      pullProfileRow(uid()).then(function (row) {
+        if (row && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
+      });
+    }
 
     // cold start ran go('login') before these hooks existed: apply now
     var cur = document.querySelector('.scr.on');
@@ -602,7 +1660,26 @@
   bindAuth();
   injectSettingsRows();
   pushTheme();
-  if (AUTH_OK && !isLogged() && !isGuest() && window.KIARA) {
+  /* Cold start / refresh on #login or #signup: the prototype router ran
+     before these screens existed, so it turned every screen off and the
+     page stayed blank (only the bottom nav). Re-apply the hash now that
+     the auth screens are in the DOM; a signed-in user lands home instead.
+     The no-screen-on fallback covers any other stale hash the same way. */
+  if (window.KIARA) {
+    var coldHash = (location.hash || '').replace('#', '');
+    try {
+      if (recoveryPending())
+        window.KIARA.go('reset', false);
+      else if (coldHash === 'login' || coldHash === 'signup' || coldHash === 'forgot')
+        window.KIARA.go(isLogged() ? 'home' : coldHash, false);
+      else if (coldHash === 'reset')
+        window.KIARA.go(isLogged() ? 'reset' : 'login', false);
+      else if (!document.querySelector('.scr.on'))
+        window.KIARA.go('home', false);
+    } catch (e) {}
+  }
+  if (AUTH_OK && !isLogged() && !isGuest() && !recoveryPending() && window.KIARA &&
+      ['login', 'signup', 'forgot'].indexOf(coldHash) < 0) {
     try { window.KIARA.go('login', false); } catch (e) {}
   }
   setTimeout(wire, 0);
