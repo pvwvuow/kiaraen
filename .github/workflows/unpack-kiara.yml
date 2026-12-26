@@ -14,9 +14,12 @@ jobs:
           ref: feat/integration-v0.9
       - run: |
           unzip -o kiara-remaining.zip
+          mkdir -p workflows-pending
+          mv .github/workflows/android-ci.yml .github/workflows/supabase-backup.yml .github/workflows/supabase-migrations.yml workflows-pending/
           rm kiara-remaining.zip .github/workflows/unpack-kiara.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          git add -f web/kiara-app.html
           git commit -m "feat: complete integration branch files (icons, web app, workflows)"
           git push
