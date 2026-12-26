@@ -56,7 +56,8 @@ fun faNum(v: Long): String {
     for (c in grouped) {
         sb.append(
             when {
-                c.isDigit() -> PERSIAN_DIGITS[c - '0']
+                c in '0'..'9' -> PERSIAN_DIGITS[c - '0']
+                c in '٠'..'٩' -> PERSIAN_DIGITS[c - '٠']
                 c == ',' -> '٬'
                 else -> c
             },
