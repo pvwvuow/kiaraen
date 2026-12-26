@@ -1,6 +1,8 @@
 package com.kiaraen.app
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,6 +22,7 @@ import com.kiaraen.app.core.AppContainer
 import com.kiaraen.app.ui.AppRoot
 import com.kiaraen.app.ui.theme.KiaraTheme
 import com.kiaraen.app.web.KiaraWebHost
+import io.github.jan.supabase.gotrue.handleDeeplinks
 
 class MainActivity : ComponentActivity() {
 
@@ -63,9 +66,11 @@ class MainActivity : ComponentActivity() {
                 // the design is a portrait phone screen
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 web = host
+                handleAuthIntent(intent)
                 return
             }
         }
+        handleAuthIntent(intent)
 
         setContent {
             // Persian-first UI → right-to-left everywhere
@@ -83,6 +88,32 @@ class MainActivity : ComponentActivity() {
                         AppRoot(container)
                     }
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    /**
+     * Auth deeplinks (kiaraen://auth…):
+     *  - /callback → the web UI's own PKCE flow (window.KiaraAuth)
+     *  - bare host → native supabase-kt OAuth (fallback Compose UI)
+     * Anything else is ignored; only one-time codes arrive here.
+     */
+    private fun handleAuthIntent(intent: Intent?) {
+        val uri: Uri = intent?.data ?: return
+        if (uri.scheme != "kiaraen" || uri.host != "auth") return
+        val host = web
+        if (uri.path == "/callback" && host != null) {
+            host.handleAuthCallback(uri)
+        } else if (com.kiaraen.app.data.remote.SupabaseProvider.isConfigured) {
+            runCatching {
+                com.kiaraen.app.data.remote.SupabaseProvider.client
+                    .handleDeeplinks(intent)
             }
         }
     }

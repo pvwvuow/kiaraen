@@ -2,6 +2,7 @@ package com.kiaraen.app.data.remote
 
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.gotrue.providers.Google
 import io.github.jan.supabase.gotrue.providers.builtin.Email
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.buildJsonObject
@@ -28,6 +29,16 @@ class AuthRemoteDataSource(private val client: SupabaseClient) {
             this.email = email
             this.password = password
         }
+    }
+
+    /**
+     * Google sign-in via the Supabase OAuth provider. Opens the system
+     * browser (Custom Tab); the result returns through the kiaraen://auth
+     * deeplink, handled in MainActivity. Requires the Google provider to
+     * be enabled in the Supabase dashboard (docs/10).
+     */
+    suspend fun signInWithGoogle() {
+        client.auth.signInWith(Google)
     }
 
     /** Sends the "reset your password" email; the user finishes the flow in the browser. */

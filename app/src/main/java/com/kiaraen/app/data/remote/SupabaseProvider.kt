@@ -6,6 +6,7 @@ import com.russhwolf.settings.SharedPreferencesSettings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.gotrue.Auth
+import io.github.jan.supabase.gotrue.FlowType
 import io.github.jan.supabase.gotrue.SettingsCodeVerifierCache
 import io.github.jan.supabase.gotrue.SettingsSessionManager
 import io.github.jan.supabase.gotrue.user.UserSession
@@ -67,6 +68,11 @@ object SupabaseProvider {
                 sessionStore = manager
                 sessionManager = manager
                 codeVerifierCache = SettingsCodeVerifierCache(settings)
+                // Google OAuth (native fallback UI): PKCE + deeplink return.
+                // The web UI runs its own PKCE against kiaraen://auth/callback.
+                flowType = FlowType.PKCE
+                scheme = "kiaraen"
+                host = "auth"
             }
             install(Postgrest)
             install(Storage)

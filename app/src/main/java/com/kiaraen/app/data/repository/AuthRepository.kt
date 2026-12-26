@@ -44,6 +44,9 @@ class AuthRepository(private val client: SupabaseClient) {
     suspend fun signIn(email: String, password: String): Result<Unit> =
         guarded { remote.signIn(email, password) }
 
+    suspend fun signInWithGoogle(): Result<Unit> =
+        guarded { remote.signInWithGoogle() }
+
     suspend fun resetPassword(email: String): Result<Unit> =
         guarded { remote.resetPassword(email) }
 

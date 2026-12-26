@@ -1,7 +1,9 @@
 /*
  * kiara auth + cloud sync + dark theme
  * Adds account screens (login / signup) in the approved design language,
- * a real Supabase backend connection (GoTrue REST, email+password), cloud
+ * a real Supabase backend connection (GoTrue REST: email+password, Google
+ * OAuth with PKCE, Telegram via the @kiaraENbot deep-link code flow —
+ * docs/10-auth-google-telegram.md), cloud
  * sync of the learner's saved state (app_state blob, last-writer-wins) and
  * the dark theme toggle in settings. Everything degrades gracefully:
  * without KIARA_CFG the app behaves exactly like v0.5.0 (guest only).
@@ -13,7 +15,10 @@
   var CFG = window.KIARA_CFG || null;
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
-      YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted';
+      YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
+      PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1';
+  var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
+  var REDIRECT = 'kiaraen://auth/callback';
   var N = window.KiaraNative || null;
   var K = null; // window.KIARA (prototype export) — captured on wire()
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -86,7 +91,9 @@
       at: r.access_token, rt: r.refresh_token,
       exp: r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600)),
       uid: (r.user && r.user.id) || '', email: (r.user && r.user.email) || '',
-      name: (r.user && r.user.user_metadata && r.user.user_metadata.display_name) || ''
+      name: (r.user && r.user.user_metadata &&
+        (r.user.user_metadata.display_name || r.user.user_metadata.full_name ||
+         r.user.user_metadata.name)) || ''
     });
     return r;
   }
@@ -141,6 +148,250 @@
     return authed('/auth/v1/user', { method: 'PUT', body: JSON.stringify(fields) })
       .then(function (u) { var s = getSess(); if (s && u) { s.name = (u.user_metadata || {}).display_name || s.name; setSess(s); } return u; });
   }
+  /* ── Google OAuth (Supabase provider, PKCE) ──
+     The system browser does the Google sign-in (never the WebView: Google
+     blocks embedded WebViews, and the password must never touch our page).
+     We keep only a one-time code_verifier on this device; Supabase returns
+     to kiaraen://auth/callback?code=… and the code is worthless without the
+     verifier, so a callback link somebody else crafted cannot sign this
+     phone into their account. Tokens never travel in a URL. */
+  function b64url(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function randB64(n) {
+    var a = new Uint8Array(n);
+    (window.crypto || {}).getRandomValues
+      ? crypto.getRandomValues(a)
+      : a.forEach(function (_, i) { a[i] = Math.floor(Math.random() * 256); });
+    return b64url(a);
+  }
+  /* SHA-256 (sync, dependency-free): crypto.subtle is not guaranteed in a
+     file:// WebView, and PKCE needs the digest before leaving for Google. */
+  function sha256Bytes(ascii) {
+    var K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var bytes = [];
+    for (var i = 0; i < ascii.length; i++) bytes.push(ascii.charCodeAt(i) & 0xff);
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (var j = 7; j >= 0; j--) bytes.push(Math.floor(bitLen / Math.pow(2, j * 8)) & 0xff);
+    function rr(x, n) { return (x >>> n) | (x << (32 - n)); }
+    for (var off = 0; off < bytes.length; off += 64) {
+      var w = new Array(64);
+      for (var t = 0; t < 16; t++)
+        w[t] = (bytes[off + t * 4] << 24) | (bytes[off + t * 4 + 1] << 16) |
+               (bytes[off + t * 4 + 2] << 8) | bytes[off + t * 4 + 3];
+      for (t = 16; t < 64; t++) {
+        var s0 = rr(w[t - 15], 7) ^ rr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        var s1 = rr(w[t - 2], 17) ^ rr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (t = 0; t < 64; t++) {
+        var S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + K256[t] + w[t]) | 0;
+        var S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0,
+           (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
+    }
+    var out = [];
+    H.forEach(function (x) {
+      out.push((x >>> 24) & 0xff, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
+    });
+    return out;
+  }
+  function openExternal(url) {
+    if (N && N.openExternal) { try { N.openExternal(url); return; } catch (e) {} }
+    window.location.href = url; // web preview: same-tab redirect
+  }
+  function signInGoogle() {
+    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    var verifier = randB64(48); // 64 chars, RFC 7636 range
+    try {
+      localStorage.setItem(PKEY, JSON.stringify({v: verifier, exp: Date.now() + 10 * 60000}));
+    } catch (e) {}
+    var url = CFG.url + '/auth/v1/authorize?provider=google' +
+      '&redirect_to=' + encodeURIComponent(REDIRECT) +
+      '&code_challenge=' + b64url(sha256Bytes(verifier)) +
+      '&code_challenge_method=s256';
+    openExternal(url);
+    return Promise.resolve(true);
+  }
+  /* Called by the Android shell with the kiaraen://auth/callback URL. */
+  function handleCallback(url) {
+    var q = {};
+    String(url || '').replace(/[?#](.*)$/, function (_, rest) {
+      rest.split('&').forEach(function (kv) {
+        var i = kv.indexOf('=');
+        if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' '));
+      });
+      return '';
+    });
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PKEY) || 'null'); } catch (e) {}
+    try { localStorage.removeItem(PKEY); } catch (e) {} // single use, whatever happens
+    if (q.error || q.error_description) {
+      if (K) K.toast('ورود با گوگل کامل نشد');
+      return Promise.resolve(false);
+    }
+    if (!q.code) return Promise.resolve(false);
+    if (!saved || !saved.v || saved.exp < Date.now()) {
+      // A code this phone never asked for is never exchanged.
+      if (K) K.toast('لینک ورود منقضی شده؛ دوباره تلاش کن');
+      return Promise.resolve(false);
+    }
+    return api('/auth/v1/token?grant_type=pkce', {
+      method: 'POST',
+      body: JSON.stringify({auth_code: q.code, code_verifier: saved.v})
+    }).then(function (r) { saveAuth(r); afterAuth('in'); return true; })
+      .catch(function () { if (K) K.toast('ورود با گوگل کامل نشد؛ دوباره تلاش کن'); return false; });
+  }
+
+  /* ── Telegram login / link (@kiaraENbot deep-link code) ──
+     Telegram is not a Supabase provider, so the bot Worker is the trusted
+     bridge (it alone holds the bot token + Supabase service key):
+       app → POST {BOT}/auth/link/start  → {code, deep_link, fingerprint}
+       user opens t.me/kiaraENbot?start=link_<code>, confirms IN the bot
+         (the bot shows the same fingerprint the app shows)
+       app polls POST {BOT}/auth/link/poll {code}
+         → {status:'ok', token_hash} once, then the app verifies it with
+           Supabase directly (/auth/v1/verify) and owns a normal session.
+     When already signed in, mode='link' binds this Telegram account to the
+     current Supabase user instead of minting a session. */
+  var tgPoll = null;
+  function botApi(path, body, at) {
+    var h = {'Content-Type': 'application/json'};
+    if (at) h['Authorization'] = 'Bearer ' + at;
+    return fetch(BOT + path, {method: 'POST', headers: h, body: JSON.stringify(body || {})})
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var j = null;
+          try { j = t ? JSON.parse(t) : null; } catch (e) {}
+          if (!r.ok) {
+            var err = new Error((j && j.error) || ('HTTP ' + r.status));
+            err.status = r.status; throw err;
+          }
+          return j;
+        });
+      });
+  }
+  function tgStatus(html) {
+    $$('.k-tg-status').forEach(function (el) {
+      el.innerHTML = html || '';
+      el.classList.toggle('on', !!html);
+    });
+  }
+  function signInTelegram(mode) {
+    mode = mode || (isLogged() ? 'link' : 'login');
+    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    var start = mode === 'link'
+      ? token().then(function (at) { return botApi('/auth/link/start', {mode: 'link'}, at); })
+      : botApi('/auth/link/start', {mode: 'login'});
+    return start.then(function (r) {
+      tgStatus('تلگرام باز شد 🌼 توی ربات «تأیید» رو بزن.<br>کد تطبیق: <b dir="ltr">' +
+        r.fingerprint + '</b> — باید با کدی که ربات نشون می‌ده یکی باشه.');
+      if (K) K.toast('کد تطبیق تلگرام: ' + r.fingerprint);
+      openExternal(r.deep_link);
+      var deadline = Date.now() + (r.expires_in || 300) * 1000;
+      clearInterval(tgPoll);
+      return new Promise(function (resolve) {
+        tgPoll = setInterval(function () {
+          if (Date.now() > deadline) {
+            clearInterval(tgPoll);
+            tgStatus('کد تلگرام منقضی شد؛ دوباره تلاش کن.');
+            resolve(false); return;
+          }
+          botApi('/auth/link/poll', {code: r.code}).then(function (p) {
+            if (p.status === 'pending' || p.status === 'await_confirm') return;
+            clearInterval(tgPoll);
+            if (p.status === 'linked') {
+              tgLinkCache = {at: 0, row: null};
+              tgStatus('');
+              if (K) K.toast('تلگرامت به حسابت وصل شد ✅');
+              paintAccount(); botSync(true);
+              resolve(true);
+            } else if (p.status === 'ok' && p.token_hash) {
+              api('/auth/v1/verify', {
+                method: 'POST',
+                body: JSON.stringify({type: 'magiclink', token_hash: p.token_hash})
+              }).then(function (s) {
+                saveAuth(s); tgStatus(''); afterAuth('in'); resolve(true);
+              }).catch(function () {
+                tgStatus('ورود با تلگرام کامل نشد؛ دوباره تلاش کن.'); resolve(false);
+              });
+            } else if (p.status === 'conflict') {
+              tgStatus('این تلگرام قبلاً به یه حساب دیگه وصله؛ اول از اونجا جداش کن.');
+              resolve(false);
+            } else {
+              tgStatus('کد تلگرام منقضی یا لغو شد؛ دوباره تلاش کن.');
+              resolve(false);
+            }
+          }).catch(function () { /* transient network: keep polling */ });
+        }, 2500);
+      });
+    }).catch(function (e) {
+      tgStatus(e && e.status === 503
+        ? 'ورود با تلگرام هنوز روی سرور فعال نشده.'
+        : 'اتصال به ربات تلگرام نشد؛ اینترنت رو چک کن.');
+      return false;
+    });
+  }
+  var tgLinkCache = {at: 0, row: null};
+  function telegramLinkRow() {
+    if (!isLogged()) return Promise.resolve(null);
+    if (Date.now() - tgLinkCache.at < 60000) return Promise.resolve(tgLinkCache.row);
+    return authed('/rest/v1/telegram_links?select=telegram_id,telegram_username&user_id=eq.' + uid())
+      .then(function (rows) {
+        tgLinkCache = {at: Date.now(), row: (rows && rows[0]) || null};
+        return tgLinkCache.row;
+      })
+      .catch(function () { return null; }); // table not migrated yet → hide, don't break
+  }
+
+  /* ── bot ↔ app progress sync ──
+     The Worker merges the bot's D1 progress (learned words, mistakes,
+     marked words, study days) with this device's state blob and returns
+     the union; we adopt it locally and push it to Supabase, so bot, app
+     and cloud converge. Union-only: sync never deletes progress. */
+  function botSync(force) {
+    if (!isLogged()) return Promise.resolve(false);
+    var last = 0;
+    try { last = +(localStorage.getItem(BKEY) || 0); } catch (e) {}
+    if (!force && Date.now() - last < 5 * 60000) return Promise.resolve(false);
+    var raw = null;
+    try { raw = localStorage.getItem(STKEY); } catch (e) {}
+    var blob = null;
+    try { blob = raw ? JSON.parse(raw) : null; } catch (e) {}
+    if (!blob) return Promise.resolve(false);
+    return token().then(function (at) {
+      return botApi('/auth/sync', {state: blob}, at);
+    }).then(function (r) {
+      try { localStorage.setItem(BKEY, String(Date.now())); } catch (e) {}
+      if (!r || !r.linked || !r.state) return false;
+      var merged = JSON.stringify(r.state);
+      if (merged === raw) return true;
+      try { localStorage.setItem(STKEY, merged); } catch (e) {}
+      if (N && N.saveBackup) { try { N.saveBackup(merged); } catch (e) {} }
+      bumpTs();
+      return Sync.push().then(function () { location.reload(); return true; });
+    }).catch(function () { return false; }); // bot unreachable ≠ app broken
+  }
+
   function patchProfileRow(uid, fields) {
     return authed('/rest/v1/profiles?id=eq.' + uid, {
       method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fields)
@@ -244,6 +495,8 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) hiddenFlush(); });
 
   window.KiaraSync = Sync;
+  window.KiaraAuth = {handleCallback: handleCallback, signInGoogle: signInGoogle,
+                      signInTelegram: signInTelegram, botSync: botSync};
 
   /* ── auth screens (settings-screen archetype, 853-unit design space) ──
      every rule is prefixed with the screen id: the dark theme re-issues the
@@ -284,6 +537,14 @@
     '#scr-login .kerr,#scr-signup .kerr{font-size:25px;color:#C4402F;background:rgba(196,64,47,.08);border-radius:24px;',
     '  padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
     '#scr-login .kerr.on,#scr-signup .kerr.on{display:block}',
+    '#scr-login .kdiv,#scr-signup .kdiv{display:flex;align-items:center;gap:22px;margin:38px 4px 30px;color:var(--mut);font-size:25px;font-weight:700}',
+    '#scr-login .kdiv:before,#scr-login .kdiv:after,#scr-signup .kdiv:before,#scr-signup .kdiv:after{content:"";flex:1;height:3px;border-radius:99px;background:rgba(120,105,70,.18)}',
+    '#scr-login .ksoc,#scr-signup .ksoc{width:100%;height:118px;border-radius:999px;border:3px solid rgba(120,105,70,.25);background:var(--panel);color:var(--ink);font-size:31px;font-weight:800;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:24px;transition:transform .12s ease}',
+    '#scr-login .ksoc:active,#scr-signup .ksoc:active{transform:scale(.97)}',
+    '#scr-login .ksoc svg,#scr-signup .ksoc svg{width:44px;height:44px;flex:none}',
+    '#scr-login .k-tg-status,#scr-signup .k-tg-status{display:none;font-size:26px;color:var(--mut);background:rgba(255,183,0,.1);border-radius:24px;padding:22px 28px;margin-bottom:26px;line-height:1.8;text-align:center}',
+    '#scr-login .k-tg-status.on,#scr-signup .k-tg-status.on{display:block}',
+    'html.kdark #scr-login .ksoc,html.kdark #scr-signup .ksoc{border-color:rgba(160,140,90,.28)}',
     'html.kdark #scr-login .vtop,html.kdark #scr-signup .vtop{background:rgba(22,20,17,.97)}',
     'html.kdark #scr-login .kform,html.kdark #scr-signup .kform{box-shadow:0 24px 44px rgba(0,0,0,.4)}',
     'html.kdark #scr-login .kin,html.kdark #scr-signup .kin{background:#26221B;border-color:rgba(160,140,90,.28)}',
@@ -293,6 +554,8 @@
   var USER = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M12 12.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8zm0 2.2c-4.1 0-7.6 2.4-7.6 5.4 0 .8.7 1.4 1.5 1.4h12.2c.8 0 1.5-.6 1.5-1.4 0-3-3.5-5.4-7.6-5.4z"/></svg>';
   var CLOUD = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M18.3 10.1A6.4 6.4 0 0 0 5.8 9 5.2 5.2 0 0 0 6.5 19.3h11.2a4.6 4.6 0 0 0 .6-9.2z"/></svg>';
 
+  var GLOGO = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>';
+  var TGLOGO = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#229ED9"/><path fill="#fff" d="M35.6 14.2 12.9 22.9c-.8.3-.8 1.5.1 1.8l5.7 1.8 2.2 6.9c.2.7 1.1.9 1.7.4l3.1-3 5.9 4.3c.6.5 1.6.1 1.8-.7l3.6-19c.2-1-.7-1.7-1.4-1.2zM20.6 25.5l12.7-8-9.7 9.1-.4 4-2.6-5.1z"/></svg>';
   function buildScreens() {
     if (document.getElementById('scr-login')) return;
     var style = document.createElement('style');
@@ -322,6 +585,10 @@
             '<div class="klab">رمز عبور</div>' +
             '<input class="kin" id="k-lpass" type="password" autocomplete="current-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-lgo">ورود</button>' +
+            '<div class="kdiv">یا</div>' +
+            '<div class="k-tg-status"></div>' +
+            '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>حساب نداری؟</p><button id="k-go-signup">بیا یه حساب بسازیم!</button></div>' +
           '<button class="kguest" id="k-guest">فعلاً بدون حساب ادامه بده</button>' +
@@ -345,6 +612,10 @@
             '<div class="klab">رمز عبور (حداقل ۶ حرف)</div>' +
             '<input class="kin" id="k-spass" type="password" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
+            '<div class="kdiv">یا</div>' +
+            '<div class="k-tg-status"></div>' +
+            '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>قبلاً ثبت‌نام کردی؟</p><button id="k-go-login">ورود</button></div>' +
           '<button class="kguest" id="k-guest2">فعلاً بدون حساب ادامه بده</button>' +
@@ -390,6 +661,7 @@
     if (!s) { done(); return; }
     Sync.pull(true).then(function (adopted) {
       if (adopted) return; // reload happens inside pull
+      botSync(true); // merge @kiaraENbot progress into this account
       if (s.name && K && window.KL) {
         // let the live layer adopt the account name if the local one is empty
         try { KL.adoptName && KL.adoptName(s.name); } catch (e) {}
@@ -403,6 +675,15 @@
       var el = document.getElementById(id);
       if (el) el.addEventListener('click', function (e) { e.preventDefault(); fn(e); });
     }
+    $$('.k-google').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        signInGoogle().catch(function () { tgStatus('ورود با گوگل هنوز فعال نشده.'); });
+      });
+    });
+    $$('.k-telegram').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.preventDefault(); signInTelegram('login'); });
+    });
     on('k-go-signup', function () { if (K) K.go('signup', false); });
     on('k-go-login', function () { if (K) K.go('login', false); });
     on('k-guest', guestGo);
@@ -480,6 +761,17 @@
         ref.parentNode.insertBefore(row2, ref);
       }
     }
+    var tgRow = document.getElementById('s-telegram');
+    if (!tgRow && acct) {
+      var row3 = document.createElement('div');
+      row3.className = 'mrow';
+      row3.id = 's-telegram';
+      row3.style.cursor = 'pointer';
+      row3.innerHTML = TGLOGO.replace('<svg ', '<svg class="mic" ') +
+        '<div class="mtxt"><b id="k-tg-t">اتصال تلگرام</b><span id="k-tg-s">پیشرفت ربات و اپ یکی بشه</span></div>' +
+        '<span class="val" id="k-tg-v"></span>';
+      acct.parentNode.insertBefore(row3, acct.nextSibling);
+    }
     // account card gets a cloud icon row subtitle when logged in
     paintAccount();
   }
@@ -500,6 +792,23 @@
       val.textContent = '';
     }
     paintDark();
+    var tgT = document.getElementById('k-tg-t');
+    if (tgT && isLogged()) {
+      telegramLinkRow().then(function (row) {
+        var sub2 = document.getElementById('k-tg-s');
+        var val2 = document.getElementById('k-tg-v');
+        if (!sub2) return;
+        if (row) {
+          tgT.textContent = 'تلگرام وصل است';
+          sub2.textContent = row.telegram_username ? '@' + row.telegram_username : 'پیشرفت ربات و اپ همگام است';
+          if (val2) val2.textContent = '✅';
+        } else {
+          tgT.textContent = 'اتصال تلگرام';
+          sub2.textContent = 'پیشرفت ربات و اپ یکی بشه';
+          if (val2) val2.textContent = '';
+        }
+      });
+    }
   }
   function doLogout() {
     if (!K) return;
@@ -527,6 +836,13 @@
     } else if (hit('#s-logout')) {
       stop(); e.stopImmediatePropagation();
       doLogout();
+    } else if (hit('#s-telegram')) {
+      stop(); e.stopImmediatePropagation();
+      if (!isLogged()) { if (K) K.go('login', false); }
+      else telegramLinkRow().then(function (row) {
+        if (row) { botSync(true); if (K) K.toast('در حال همگام‌سازی با ربات…'); }
+        else signInTelegram('link');
+      });
     } else if (hit('#s-acct')) {
       stop();
       if (!isLogged()) { if (K) K.go('login', false); }
@@ -576,6 +892,7 @@
     KL.onResume = function () {
       if (prevResume) prevResume();
       Sync.pull(false);
+      botSync(false);
       pushTheme();
     };
     KL.adoptName = function (name) {

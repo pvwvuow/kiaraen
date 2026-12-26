@@ -17,3 +17,7 @@ kiara.supabase.anonKey=sb_publishable_YOUR-PUBLISHABLE-KEY
 
 # Also keep your Android SDK path here (Android Studio writes it automatically):
 # sdk.dir=/path/to/android-sdk
+
+# Optional: @kiaraENbot Worker base URL for Telegram login/link + bot sync.
+# Default is the production Worker; override only for a test bot.
+# kiara.bot.url=https://kiara-vocab-bot.stagmusic4.workers.dev

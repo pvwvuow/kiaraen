@@ -100,6 +100,22 @@ fun AuthScreen(
         onAuthenticated()
     }
 
+    // Google OAuth returns via deeplink while this screen is showing:
+    // as soon as supabase-kt stores the session, enter the app.
+    LaunchedEffect(Unit) {
+        try {
+            container.authRepository.sessionChanges.collect { status ->
+                if (status is io.github.jan.supabase.gotrue.SessionStatus.Authenticated) {
+                    enter()
+                }
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            // no session listener (key-less build) — email/guest still work
+        }
+    }
+
     LaunchedEffect(Unit) {
         // A cold-start network/storage hiccup here must show the login form,
         // never kill the app (guests can always continue offline).
@@ -442,7 +458,15 @@ fun AuthScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = { info = "ورود با گوگل به‌زودی فعال می‌شه" },
+                        onClick = {
+                            error = null; info = null
+                            scope.launch {
+                                container.authRepository.signInWithGoogle()
+                                    .onFailure { fail(it) }
+                                // success = browser opened; the session arrives
+                                // via the kiaraen://auth deeplink (listener above)
+                            }
+                        },
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surface,

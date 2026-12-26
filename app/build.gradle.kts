@@ -107,6 +107,9 @@ abstract class PrepareKiaraWeb : DefaultTask() {
     @get:Input
     abstract val supabaseAnon: Property<String>
 
+    @get:Input
+    abstract val botUrl: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -172,7 +175,8 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             if (supabaseUrl.get().isNotBlank() && supabaseAnon.get().isNotBlank()) {
                 val esc: (String) -> String = { it.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"") }
                 append("window.KIARA_CFG={url:\"").append(esc(supabaseUrl.get()))
-                append("\",anon:\"").append(esc(supabaseAnon.get())).append("\"};")
+                append("\",anon:\"").append(esc(supabaseAnon.get()))
+                append("\",bot:\"").append(esc(botUrl.get())).append("\"};")
             }
             append("</script>\n")
             // dark theme class before first paint (no flash)
@@ -204,6 +208,12 @@ androidComponents {
             webDir.set(rootProject.layout.projectDirectory.dir("web"))
             supabaseUrl.set(projectProp("kiara.supabase.url") ?: "")
             supabaseAnon.set(projectProp("kiara.supabase.anonKey") ?: "")
+            // @kiaraENbot Worker (Telegram login/link + bot progress sync).
+            // Public URL, no secret: the Worker holds every credential.
+            botUrl.set(
+                projectProp("kiara.bot.url")
+                    ?: "https://kiara-vocab-bot.stagmusic4.workers.dev",
+            )
         }
         variant.sources.assets?.addGeneratedSourceDirectory(prep, PrepareKiaraWeb::outputDir)
     }

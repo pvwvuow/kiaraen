@@ -67,6 +67,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
     private var webView: WebView? = null
     private var pageReady = false
+    private var pendingAuthCallback: String? = null
     private var insetTopCss = 0f
     private var darkTheme = false
     private var onPermission: ((Boolean) -> Unit)? = null
@@ -119,6 +120,10 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             override fun onPageFinished(view: WebView, url: String?) {
                 pageReady = true
                 pushInsets()
+                pendingAuthCallback?.let { cb ->
+                    pendingAuthCallback = null
+                    deliverAuthCallback(cb)
+                }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -197,6 +202,27 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         )
         TtsPlayer.warmUp(activity.applicationContext)
         return true
+    }
+
+    /**
+     * Google OAuth return (kiaraen://auth/callback?code=…). The page owns
+     * the PKCE verifier, so the URL is handed to window.KiaraAuth; queued
+     * until the page exists on a cold start straight from the browser.
+     */
+    fun handleAuthCallback(uri: Uri) {
+        val url = uri.toString()
+        if (!pageReady) {
+            pendingAuthCallback = url
+            return
+        }
+        deliverAuthCallback(url)
+    }
+
+    private fun deliverAuthCallback(url: String) {
+        val quoted = org.json.JSONObject.quote(url)
+        webView?.evaluateJavascript(
+            "window.KiaraAuth && KiaraAuth.handleCallback($quoted)", null,
+        )
     }
 
     fun saveState(out: Bundle) {
@@ -320,6 +346,23 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     webView?.playSoundEffect(SoundEffectConstants.CLICK)
                 }
             }
+        }
+
+        /**
+         * Open an auth URL in the system browser / Telegram app. Google
+         * sign-in must never run inside the WebView, and the Telegram
+         * deep link must reach the Telegram app. Allow-listed hosts only:
+         * our Supabase project (OAuth authorize) and t.me (bot deep link).
+         */
+        @JavascriptInterface
+        fun openExternal(url: String?) {
+            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+            val supabaseHost = runCatching { Uri.parse(BuildConfig.SUPABASE_URL).host }
+                .getOrNull()
+            val allowed = uri.scheme == "https" &&
+                (uri.host == "t.me" || (supabaseHost != null && uri.host == supabaseHost))
+            if (!allowed) return
+            activity.runOnUiThread { this@KiaraWebHost.openExternal(uri) }
         }
 
         @JavascriptInterface
