@@ -88,7 +88,6 @@ class ProgressRepository(
                 dueAtEpochMs = current.dueAt,
             ), grade, now,
             )
-        }
         // Gate: a word the user never passed in a completed quiz stays
         // "learning" — SRS still schedules it (dueAt/intervals kept), but it
         // never counts as learned and never leaves the learning rotation.
