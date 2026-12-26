@@ -1176,10 +1176,182 @@
       if (SET_ICONS[i][0].test(label || '')) return SET_ICONS[i][1];
     return 'gear';
   }
+  /* ── in-app update (GitHub Releases) ──
+     Native bridge does check/download/install (WebView cannot install);
+     in a plain browser preview we still check honestly and link out. */
+  var FALLBACK_VERSION = '0.10.1';
+  function currentVersion() {
+    try {
+      if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
+    } catch (e) {}
+    return FALLBACK_VERSION;
+  }
+  function cmpVer(a, b) {
+    function parts(v) {
+      return String(v || '').replace(/^v/i, '').split(/[.\-_]/).map(function (p) {
+        var n = parseInt(p, 10); return isNaN(n) ? 0 : n;
+      });
+    }
+    var pa = parts(a), pb = parts(b);
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  }
+  function wireUpdate(el) {
+    var status = $('[data-update-status]', el);
+    var notes = $('[data-update-notes]', el);
+    var bar = $('[data-update-bar]', el);
+    var barFill = $('i', bar);
+    var checkBtn = $('[data-update-check]', el);
+    var dlBtn = $('[data-update-download]', el);
+    var pending = null; /* release waiting for download/install */
+    var busy = false;
+    function setStatus(t) { if (status) status.textContent = t; }
+    function setBusy(on, label) {
+      busy = on;
+      checkBtn.disabled = on;
+      dlBtn.disabled = on;
+      if (label) checkBtn.lastChild.textContent = label;
+    }
+    function showRelease(rel) {
+      pending = rel;
+      var sizeMb = rel.apkSize ? ' · ' + fa((rel.apkSize / 1048576).toFixed(1)) + ' مگابایت' : '';
+      setStatus('نسخهٔ جدید ' + fa(rel.versionName) + ' آماده‌ست' + sizeMb +
+        ' (نسخهٔ فعلی تو: ' + fa(currentVersion()) + ')');
+      var clean = String(rel.notes || '').replace(/versionCode\s*[:=]\s*\d+/g, '').trim();
+      notes.hidden = !clean;
+      notes.textContent = clean;
+      dlBtn.hidden = false;
+      dlBtn.lastChild.textContent = 'دانلود و نصب نسخهٔ ' + fa(rel.versionName);
+    }
+    function handleCheck(payload) {
+      setBusy(false, 'بررسی آپدیت');
+      if (!payload || !payload.ok) {
+        setStatus((payload && payload.message) ||
+          'بررسی آپدیت نشد؛ اینترنت را چک کن و دوباره تلاش کن');
+        return;
+      }
+      var rel = payload.release;
+      if (!rel) {
+        pending = null; dlBtn.hidden = true; notes.hidden = true;
+        setStatus('هنوز نسخه‌ای برای دانلود منتشر نشده؛ نسخهٔ فعلی تو ' +
+          fa(currentVersion()) + ' است.');
+        return;
+      }
+      var newer = typeof rel.isNewer === 'boolean' ? rel.isNewer
+        : cmpVer(rel.versionName, currentVersion()) > 0;
+      if (!newer) {
+        pending = null; dlBtn.hidden = true; notes.hidden = true;
+        setStatus('آخرین نسخه را داری ✅ نسخهٔ ' + fa(currentVersion()));
+        return;
+      }
+      showRelease(rel);
+    }
+    /* native callbacks (KiaraWebHost Bridge) */
+    window.KiaraUpdate = {
+      onCheck: function (json) {
+        var p = null; try { p = JSON.parse(json); } catch (e) {}
+        handleCheck(p);
+      },
+      onProgress: function (json) {
+        var p = null; try { p = JSON.parse(json); } catch (e) {}
+        var pct = p && typeof p.pct === 'number' ? p.pct : -1;
+        bar.hidden = false;
+        barFill.style.width = (pct < 0 ? 12 : pct) + '%';
+        setStatus(pct < 0 ? 'در حال دانلود آپدیت…'
+          : 'در حال دانلود آپدیت… ' + fa(pct) + '٪');
+      },
+      onInstall: function (json) {
+        var p = null; try { p = JSON.parse(json); } catch (e) {}
+        setBusy(false);
+        if (p && p.ok) {
+          barFill.style.width = '100%';
+          setStatus('دانلود تمام شد؛ نصب را در پنجرهٔ اندروید تأیید کن ✅');
+        } else {
+          bar.hidden = true;
+          setStatus((p && p.message) || 'نصب آپدیت نشد؛ دوباره تلاش کن');
+          if (p && p.state === 'permission') {
+            dlBtn.hidden = false;
+            dlBtn.lastChild.textContent = 'نصب آپدیت';
+          }
+        }
+      }
+    };
+    checkBtn.addEventListener('click', function () {
+      if (busy) return;
+      setBusy(true, 'در حال بررسی…');
+      setStatus('در حال بررسی آپدیت از گیت‌هاب…');
+      notes.hidden = true; bar.hidden = true;
+      if (window.KiaraNative && KiaraNative.checkUpdate) {
+        try { KiaraNative.checkUpdate(); return; } catch (e) {}
+      }
+      /* browser preview: same Releases API, install stays in-app only */
+      fetch('https://api.github.com/repos/pvwvuow/kiaraen/releases?per_page=10',
+        {headers: {'Accept': 'application/vnd.github+json'}})
+        .then(function (r) {
+          if (r.status === 403 || r.status === 429) throw new Error('rate');
+          if (!r.ok) throw new Error('http');
+          return r.json();
+        })
+        .then(function (list) {
+          var found = null;
+          (list || []).forEach(function (rel) {
+            if (found || rel.draft) return;
+            var apk = (rel.assets || []).filter(function (a) {
+              return /\.apk$/i.test(a.name || '');
+            })[0];
+            if (!apk) return;
+            found = {
+              versionName: String(rel.tag_name || '').replace(/^v/i, ''),
+              notes: rel.body || '', apkUrl: apk.browser_download_url,
+              apkName: apk.name, apkSize: apk.size
+            };
+          });
+          handleCheck({ok: true, release: found});
+        })
+        .catch(function (e) {
+          handleCheck({ok: false, message: e && e.message === 'rate'
+            ? 'گیت‌هاب موقتاً درخواست را محدود کرده؛ چند دقیقه دیگر دوباره تلاش کن'
+            : 'بررسی آپدیت نشد؛ اینترنت را چک کن و دوباره تلاش کن'});
+        });
+    });
+    dlBtn.addEventListener('click', function () {
+      if (busy || !pending) return;
+      if (window.KiaraNative && KiaraNative.downloadAndInstallUpdate) {
+        setBusy(true);
+        bar.hidden = false; barFill.style.width = '0%';
+        setStatus('در حال دانلود آپدیت…');
+        try {
+          KiaraNative.downloadAndInstallUpdate(
+            pending.apkUrl, pending.apkName, pending.apkSize || 0);
+          return;
+        } catch (e) { setBusy(false); }
+      }
+      setStatus('نصب خودکار فقط داخل اپ اندروید انجام می‌شود؛ فایل نسخهٔ ' +
+        fa(pending.versionName) + ' را از گیت‌هاب بگیر.');
+      window.open(pending.apkUrl, '_blank');
+    });
+  }
   function buildSettings() {
     var el = overlay('settings'); if (!el) return;
     el.innerHTML = top('تنظیمات', 'شخصی‌سازی kiara', 'gear') +
       '<div data-groups></div>' +
+      '<div class="kp-sec"><h2>آپدیت برنامه</h2></div>' +
+      '<section class="kp-card kp-update" data-update>' +
+        '<div class="kp-update-head"><span class="ic">' + clay('sparkles') + '</span>' +
+        '<span class="meta"><b>بررسی آپدیت</b>' +
+        '<span data-update-cur>نسخهٔ فعلی: ' + esc(fa(currentVersion())) + '</span></span></div>' +
+        '<p class="kp-update-status" data-update-status role="status" aria-live="polite">' +
+        'آپدیت‌ها از GitHub Releases میان و همین‌جا دانلود و نصب می‌شن.</p>' +
+        '<div class="kp-update-notes" data-update-notes hidden></div>' +
+        '<div class="kp-bar kp-update-bar" data-update-bar hidden><i style="width:0%"></i></div>' +
+        '<button class="kp-btn" data-update-check>' + clay('sparkles') +
+        'بررسی آپدیت</button>' +
+        '<button class="kp-btn" data-update-download hidden>' + clay('sparkles') +
+        'دانلود و نصب آپدیت</button>' +
+      '</section>' +
       '<div class="kp-sec"><h2>حریم خصوصی و حساب</h2></div>' +
       '<button class="kp-row" data-privacy><span class="ic">' + clay('lock') +
         '</span><span class="meta"><b>حریم خصوصی</b>' +
@@ -1188,10 +1360,11 @@
         'خروج از حساب کاربری</button>' +
       '<button class="kp-btn kp-danger" data-delete-account>' + clay('lock') +
         'حذف حساب کاربری</button>' +
-      '<div class="kp-ver">kiara · نسخه‌ی ۰.۱۰.۰</div>' +
+      '<div class="kp-ver">kiara · نسخه‌ی ' + esc(fa(currentVersion())) + '</div>' +
       '<div class="kp-modal" data-modal hidden><div class="kp-sheet" role="dialog" aria-modal="true">' +
         '<div data-modal-body></div></div></div>';
     wireTop(el);
+    wireUpdate(el);
     $('[data-logout]', el).addEventListener('click', function () {
       clickEl(document.getElementById('s-logout'));
     });
@@ -1393,7 +1566,7 @@
         '<button class="kp-btn" data-chat>' + clay('chat') + 'گفتگو در تلگرام</button>' +
         '<button class="kp-btn alt" data-fb>' + clay('send') + 'ارسال بازخورد</button>' +
       '</div>' +
-      '<div class="kp-ver">kiara · نسخه‌ی ۰.۱۰.۰ — ساخته‌شده برای یادگیری شیرین‌تر</div>';
+      '<div class="kp-ver">kiara · نسخه‌ی ' + esc(fa(currentVersion())) + ' — ساخته‌شده برای یادگیری شیرین‌تر</div>';
     wireTop(el);
     /* guide opens the first FAQ (was a «به‌زودی» toast); chat/feedback go
        to the real @kiaraENbot instead of claiming a fake registration */
