@@ -536,7 +536,7 @@ private fun persianToday(): String {
             .format(java.util.Date())
     }.getOrDefault("")
     val digits = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
-    return raw.map { c -> if (c.isDigit()) digits[c - '0'] else c }.joinToString("")
+    return raw.map { c -> when (c) { in '0'..'9' -> digits[c - '0']; in '٠'..'٩' -> digits[c - '٠']; else -> c } }.joinToString("")
 }
 
 /** ‹ chevron (RTL «next») — kept for Mistakes/Words screens. */
