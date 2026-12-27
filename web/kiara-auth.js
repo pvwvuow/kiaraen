@@ -622,8 +622,22 @@
       return false;
     });
   }
+  function isTelegramAccount() {
+    var s = getSess();
+    return !!(s && /@telegram\.invalid$/.test(s.email || ''));
+  }
   function telegramLinkRow() {
     if (!isLogged()) return Promise.resolve(null);
+    /* Telegram-login account: the binding lives in the bot Worker's D1
+       (app_account_id) by construction. The Supabase telegram_links row
+       is only a mirror and can be missing (upsert conflict with a stale
+       row) — gating sync on it made Mohammad's manual sync silently
+       start a re-link flow instead of syncing (2026-12-27). */
+    if (isTelegramAccount()) {
+      var s = getSess();
+      return Promise.resolve({telegram_id: null,
+        telegram_username: (s && s.name) || null, synthetic: true});
+    }
     /* keyed by uid: a row cached for one account is never served to
        another (setSess also invalidates it on switch/logout) */
     var u = uid();
@@ -769,7 +783,11 @@
         ? 'همگام شد ✅ ' + faNum(res.learned) + ' واژه یادگرفته‌شده'
         : 'همگام شد ✅';
     if (res && res.reason === 'unlinked')
-      return 'تلگرام به این حساب وصل نیست؛ همگام‌سازی انجام نشد';
+      return 'تلگرام به این حساب وصل نیست؛ اول «اتصال تلگرام» رو بزن';
+    if (res && res.reason === 'logged-out')
+      return 'وارد حساب نیستی؛ همگام‌سازی انجام نشد';
+    if (res && res.reason === 'throttled')
+      return 'همین الان همگام شده؛ چند دقیقه دیگه دوباره بزن';
     return 'همگام‌سازی با ربات نشد؛ اینترنت رو چک کن و دوباره بزن';
   }
 
@@ -1515,7 +1533,11 @@
     var val = document.getElementById('k-acct-v');
     if (isLogged() && s) {
       t.textContent = s.name || 'حساب من';
-      sub.textContent = s.email || '';
+      /* tg<id>@telegram.invalid is an internal synthetic email — never
+         show it; the user knows this as their Telegram account */
+      sub.textContent = /@telegram\.invalid$/.test(s.email || '')
+        ? 'حساب تلگرام' + (s.name ? ' · @' + s.name : '')
+        : (s.email || '');
       val.textContent = Sync.tableOk === false ? 'آفلاین' : (Sync.tableOk === true ? 'همگام' : '');
       val.setAttribute('dir', 'rtl');
     } else {
@@ -1525,7 +1547,7 @@
     }
     paintDark();
     var pwRow2 = document.getElementById('s-password');
-    if (pwRow2) pwRow2.style.display = isLogged() ? '' : 'none';
+    if (pwRow2) pwRow2.style.display = (isLogged() && !isTelegramAccount()) ? '' : 'none';
     var tgT = document.getElementById('k-tg-t');
     if (tgT && !isLogged()) {
       /* sign-out paths without a reload (recovery cancel, expired

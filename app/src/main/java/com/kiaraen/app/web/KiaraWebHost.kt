@@ -41,6 +41,7 @@ import com.kiaraen.app.core.TtsPlayer
 import com.kiaraen.app.data.local.AppPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -635,7 +636,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     )
                     return@launch
                 }
-                when (val r = AppUpdater.install(app, file)) {
+                when (val r = withContext(Dispatchers.Main) { AppUpdater.install(app, file) }) {
                     AppUpdater.InstallResult.InstallerOpened -> emitUpdateEvent(
                         "onInstall",
                         org.json.JSONObject().put("ok", true).put("state", "installer"),

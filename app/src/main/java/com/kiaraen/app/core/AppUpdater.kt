@@ -2,6 +2,7 @@ package com.kiaraen.app.core
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -20,7 +21,13 @@ import org.json.JSONObject
  * Release convention (parent publishes; docs/12-release-checklist.md):
  *  - tag `v<versionName>`            e.g. `v0.10.1`
  *  - APK asset `kiaraen-v<versionName>-vc<versionCode>.apk`
- *    e.g. `kiaraen-v0.10.1-vc15.apk` (any single `.apk` asset also works)
+ *    e.g. `kiaraen-v0.10.4-vc18.apk`. ONLY this canonical asset is ever
+ *    offered: it is the release-signed build (stable signing identity).
+ *    A stray `app-release.apk`/`app-debug.apk` is never picked — debug
+ *    builds carry a per-machine key, so Android refuses to install them
+ *    over an existing install (the v0.10.2 "stopped / still old" bug:
+ *    that release carried only `app-release.apk`, signed with the
+ *    release key, over a debug-signed install).
  *  - release body carries a line `versionCode: 15` (asset name wins)
  * Prereleases count (test builds ship as prereleases); drafts never do.
  * The first (newest) release that actually has an APK asset is used.
@@ -90,6 +97,8 @@ object AppUpdater {
     }
 
     private val VC_IN_NAME = Regex("""[-_]vc(\d+)\.apk$""", RegexOption.IGNORE_CASE)
+    private val CANONICAL_APK =
+        Regex("""kiaraen-v.+-vc\d+\.apk""", RegexOption.IGNORE_CASE)
     private val VC_IN_BODY = Regex("""versionCode\s*[:=]\s*(\d+)""")
 
     /** Parse the /releases list; newest non-draft release with an APK wins. */
@@ -103,10 +112,10 @@ object AppUpdater {
             for (j in 0 until assets.length()) {
                 val a = assets.optJSONObject(j) ?: continue
                 val name = a.optString("name")
-                if (!name.endsWith(".apk", ignoreCase = true)) continue
-                // Prefer the canonical kiaraen-*.apk over any stray apk.
-                if (apk == null || name.startsWith("kiaraen-", ignoreCase = true)) apk = a
-                if (name.startsWith("kiaraen-", ignoreCase = true)) break
+                // Canonical release-signed asset only — never a stray
+                // app-release/app-debug apk (signature mismatch on
+                // install-over; see class doc).
+                if (CANONICAL_APK.matches(name)) { apk = a; break }
             }
             val asset = apk ?: continue
             val tag = rel.optString("tag_name")
@@ -281,11 +290,53 @@ object AppUpdater {
         }
     }
 
+    /**
+     * Preflight the downloaded APK against the installed app: same
+     * package, newer versionCode, SAME signing certificate. Without
+     * this, a signature mismatch reaches the system installer, which
+     * kills Kiara, shows "stopped / app not installed" and leaves the
+     * old version in place with no explanation.
+     * Returns a Persian failure message, or null when installable.
+     */
+    fun preflight(context: Context, apk: File): String? {
+        val pm = context.packageManager
+        val archive = runCatching {
+            pm.getPackageArchiveInfo(
+                apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES,
+            )
+        }.getOrNull() ?: return "فایل آپدیت خوانا نیست؛ دوباره دانلود کن"
+        if (archive.packageName != context.packageName) {
+            return "فایل آپدیت برای این برنامه نیست؛ نصب نشد"
+        }
+        if (archive.longVersionCode <= BuildConfig.VERSION_CODE) {
+            return "این فایل از نسخهٔ فعلی جدیدتر نیست؛ نصب نشد"
+        }
+        val installed = runCatching {
+            pm.getPackageInfo(
+                context.packageName, PackageManager.GET_SIGNING_CERTIFICATES,
+            )
+        }.getOrNull() ?: return null // cannot verify; let installer decide
+        fun certs(info: android.content.pm.PackageInfo): Set<String> =
+            info.signingInfo?.apkContentsSigners
+                ?.map { it.toByteArray().joinToString("") { b -> "%02x".format(b) } }
+                ?.toSet() ?: emptySet()
+        val a = certs(archive); val b = certs(installed)
+        if (a.isNotEmpty() && b.isNotEmpty() && a.intersect(b).isEmpty()) {
+            return "امضای نسخهٔ جدید با نسخهٔ نصب‌شده یکی نیست و اندروید " +
+                "نصب روی آن را قبول نمی‌کند. یک بار برنامه را حذف و " +
+                "نسخهٔ جدید را دستی نصب کن؛ پیشرفتت در ربات/حساب " +
+                "می‌ماند و بعد از ورود دوباره همگام می‌شود. " +
+                "آپدیت‌های بعدی از داخل برنامه نصب می‌شوند."
+        }
+        return null
+    }
+
     /** Hands the downloaded APK to the Android package installer. */
     fun install(context: Context, apk: File): InstallResult {
         if (!apk.isFile || apk.length() <= 0) {
             return InstallResult.Failed("فایل آپدیت پیدا نشد؛ دوباره دانلود کن")
         }
+        preflight(context, apk)?.let { return InstallResult.Failed(it) }
         if (!canInstall(context)) {
             openInstallPermissionSettings(context)
             return InstallResult.NeedsInstallPermission

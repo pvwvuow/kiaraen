@@ -763,7 +763,8 @@
         '<button class="kp-btn" data-learn>' + clay('play') + 'ادامه یادگیری</button>' +
         '<button class="kp-btn alt" data-quiz>' + clay('target') + 'آزمون سطح</button>' +
       '</div>' +
-      '<div class="kp-sec"><h2>واژه‌های این سطح در مجموعه‌ها</h2></div>' +
+      '<div class="kp-sec"><h2>واژه‌های این سطح در مجموعه‌ها</h2>' +
+        '<span class="kp-pill">بکش ←</span></div>' +
       '<div data-chips></div>' +
       '<div class="kp-sec"><h2>فهرست دسته‌بندی واژه‌ها</h2>' +
         '<span class="kp-pill" data-catsub></span></div>' +
@@ -1272,7 +1273,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.3';
+  var FALLBACK_VERSION = '0.10.4';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1393,7 +1394,7 @@
           (list || []).forEach(function (rel) {
             if (found || rel.draft) return;
             var apk = (rel.assets || []).filter(function (a) {
-              return /\.apk$/i.test(a.name || '');
+              return /^kiaraen-v.+-vc\d+\.apk$/i.test(a.name || '');
             })[0];
             if (!apk) return;
             found = {

@@ -40,12 +40,12 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `versionCode falls back to release body`() {
+    fun `versionCode read from canonical asset name`() {
         val json = "[" + release(
             "v0.11.0",
             body = "تغییرات\\nversionCode: 16",
-            assets = """[{"name":"app-debug.apk","size":10,
-                "browser_download_url":"https://github.com/pvwvuow/kiaraen/releases/download/v0.11.0/app-debug.apk"}]""",
+            assets = """[{"name":"kiaraen-v0.11.0-vc16.apk","size":10,
+                "browser_download_url":"https://github.com/pvwvuow/kiaraen/releases/download/v0.11.0/kiaraen-v0.11.0-vc16.apk"}]""",
         ) + "]"
         assertEquals(16, AppUpdater.parseReleases(json)!!.versionCode)
     }
@@ -104,5 +104,17 @@ class AppUpdaterTest {
             ),
         )
         assertFalse(AppUpdater.isAllowedApkUrl(null))
+    }
+
+    @Test
+    fun `release with only stray app-release apk is skipped`() {
+        // v0.10.2 shipped exactly this and Android refused install-over
+        // a debug-signed install; the updater must never offer it.
+        val json = "[" + release(
+            "v0.10.2",
+            assets = """[{"name":"app-release.apk","size":10,
+               "browser_download_url":"https://github.com/pvwvuow/kiaraen/releases/download/v0.10.2/app-release.apk"}]""",
+        ) + "]"
+        assertNull(AppUpdater.parseReleases(json))
     }
 }

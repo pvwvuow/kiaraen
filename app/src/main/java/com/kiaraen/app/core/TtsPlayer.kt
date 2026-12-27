@@ -2,7 +2,9 @@ package com.kiaraen.app.core
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Bundle
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -120,6 +122,10 @@ object TtsPlayer {
     private fun onlineUrls(text: String): List<String> {
         val q = Uri.encode(text.take(180))
         return listOf(
+            // Bot Worker proxies TTS server-side: direct google/youdao
+            // hosts are unreachable on Mohammad's network (Iran), the
+            // Worker's egress is not.
+            "https://kiara-vocab-bot.stagmusic4.workers.dev/tts?q=$q",
             "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=$q",
             "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=$q",
             "https://dict.youdao.com/dictvoice?audio=$q&type=2",
@@ -238,6 +244,17 @@ object TtsPlayer {
                 speakOnline(text, rate)
                 return
             }
+            if (locale.language == "en") {
+                // Pin a real local English voice when one exists: Samsung
+                // engines otherwise report en available and speak silence.
+                runCatching {
+                    val v = engine.voices
+                        ?.filter { it.locale?.language == "en" }
+                        ?.sortedBy { it.isNetworkConnectionRequired }
+                        ?.firstOrNull()
+                    if (v != null) engine.voice = v
+                }
+            }
             val lang = engine.setLanguage(locale)
             if (lang == TextToSpeech.LANG_MISSING_DATA ||
                 lang == TextToSpeech.LANG_NOT_SUPPORTED
@@ -261,7 +278,13 @@ object TtsPlayer {
             // is a constant, never the (unbounded) text itself.
             val max = TextToSpeech.getMaxSpeechInputLength()
             val spoken = if (max > 0 && text.length > max) text.take(max) else text
-            engine.speak(spoken, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "kiara")
+            // Explicit media stream + full volume: default params can
+            // land on a muted notification stream on Samsung devices.
+            val params = Bundle().apply {
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            engine.speak(spoken, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, params, "kiara")
         }.getOrNull()
         if (ok == TextToSpeech.ERROR && locale.language == "en") {
             speakOnline(text, rate)

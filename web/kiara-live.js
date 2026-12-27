@@ -701,18 +701,22 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
       var t0 = audioCtx.currentTime;
       var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-      var f = kind === 'ok' ? 880 : kind === 'bad' ? 240 : 640;
+      /* bubble pop (Mohammad 2026-12-27): soft water-drop pitch fall,
+         like the standard app touch sound — not a beep */
+      var f = kind === 'ok' ? 760 : kind === 'bad' ? 220 : 540;
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, t0);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(120, f * 0.55), t0 + 0.07);
-      gain.gain.setValueAtTime(0.16, t0);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(110, f * 0.34), t0 + 0.11);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.13, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
       osc.connect(gain); gain.connect(audioCtx.destination);
-      osc.start(t0); osc.stop(t0 + 0.09);
+      osc.start(t0); osc.stop(t0 + 0.14);
       pops++;
       return true;
     } catch (e) { return false; }
   }
+  KL.pop = pop; /* exposed for headless audio-graph test */
   function buzz(kind) { if (N && N.haptic) { try { N.haptic(kind); } catch (e) {} } }
   function fx(kind) { pop(kind); buzz(kind); }
 
@@ -786,6 +790,7 @@
   function sayUrls(t) {
     var q = encodeURIComponent(t);
     return [
+      'https://kiara-vocab-bot.stagmusic4.workers.dev/tts?q=' + q,
       'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=' + q,
       'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=' + q,
       'https://dict.youdao.com/dictvoice?audio=' + q + '&type=2'

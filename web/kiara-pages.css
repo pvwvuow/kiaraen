@@ -1003,3 +1003,23 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
 #scr-topic .kp .tw{flex-wrap:wrap;row-gap:2px}
 #scr-topic .kp .tw b,#scr-topic .kp .tw span{white-space:normal;overflow:visible;
   text-overflow:clip;overflow-wrap:anywhere}
+
+/* level collections: clean horizontal slider of proper cards
+   (Mohammad 2026-12-27: tiny messy chips -> slider; list below kept).
+   Same geometry light/dark — only the --kp-* palette flips. */
+#scr-level .kp #lv-chips{display:flex;flex-wrap:nowrap;gap:12px;
+  overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;
+  margin:0 -18px!important;padding:4px 18px 14px}
+#scr-level .kp #lv-chips::-webkit-scrollbar{display:none}
+#scr-level .kp .lvchip{flex:0 0 132px;width:132px;height:124px!important;
+  min-height:124px;scroll-snap-align:start;flex-direction:column;
+  align-items:center;justify-content:center;gap:7px;text-align:center;
+  padding:14px 10px!important;border-radius:24px!important;
+  background:var(--kp-card)!important;border:1px solid var(--kp-line)!important;
+  box-shadow:var(--kp-shadow);color:var(--kp-ink)!important;
+  font-size:14px!important;font-weight:800;line-height:1.45}
+#scr-level .kp .lvchip img{width:48px;height:48px;flex:none}
+#scr-level .kp .lvchip i{font-style:normal;font-size:11.5px;font-weight:800;
+  background:var(--kp-soft);border-radius:999px;padding:3px 10px}
+#scr-level .kp .lvchip:active{transform:scale(.97)!important}
