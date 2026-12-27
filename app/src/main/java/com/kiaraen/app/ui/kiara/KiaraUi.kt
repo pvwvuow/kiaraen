@@ -68,6 +68,21 @@ fun faNum(v: Long): String {
 
 fun faNum(v: Int): String = faNum(v.toLong())
 
+/** Digits inside a string (e.g. version "0.10.1") → Persian digits. */
+fun faNum(v: String): String {
+    val sb = StringBuilder(v.length)
+    for (c in v) {
+        sb.append(
+            when {
+                c in '0'..'9' -> PERSIAN_DIGITS[c - '0']
+                c in '٠'..'٩' -> PERSIAN_DIGITS[c - '٠']
+                else -> c
+            },
+        )
+    }
+    return sb.toString()
+}
+
 /** The «kiara» logotype (Baloo 2 ExtraBold, ink). */
 @Composable
 fun KiaraLogotype(modifier: Modifier = Modifier, size: TextUnit = 26.sp, color: Color = Ink) {
