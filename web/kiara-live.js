@@ -173,7 +173,7 @@
       if (!/^-?\d+$/.test(key) || !x || typeof x !== 'object' || Array.isArray(x)) {
         delete s.d[key]; return;
       }
-      ['l', 'r', 'q', 's', 'ml', 'lc'].forEach(function (j) { x[j] = num0(x[j], 100000); });
+      ['l', 'r', 'q', 's', 'ml', 'lc', 'a'].forEach(function (j) { x[j] = num0(x[j], 100000); });
       x.g = x.g ? 1 : 0;
     });
     if (!s.xd || typeof s.xd !== 'object' || Array.isArray(s.xd)) s.xd = null;
@@ -412,7 +412,7 @@
 
   function day(d) { var k = String(d == null ? today() : d); return ST.d[k] || (ST.d[k] = {l: 0, r: 0, q: 0, s: 0}); }
   function dayGet(d) { return ST.d[String(d)] || null; }
-  function active(d) { var x = dayGet(d); return !!x && ((x.l || 0) + (x.r || 0) + (x.q || 0)) > 0; }
+  function active(d) { var x = dayGet(d); return !!x && ((x.l || 0) + (x.r || 0) + (x.q || 0) + (x.a || 0)) > 0; }
   function goalMet(d) { var x = dayGet(d); if (!x) return false;
     /* a future day record (clock skew / synced blob) has not happened:
        it must not complete this week's dots or earn «هفته کامل» early */
@@ -643,7 +643,7 @@
     var t = today(), ws = t - pIdx(t), vals = [], goalDays = 0, learnedWeek = 0;
     for (var i = 0; i < 7; i++) {
       var d = ws + i, x = dayGet(d);
-      vals.push(x ? x.l + x.r + x.q : 0);
+      vals.push(x ? x.l + x.r + x.q + (x.a || 0) : 0);
       if (x) learnedWeek += x.l;
       if (d <= t && goalMet(d)) goalDays++;
     }
@@ -2121,7 +2121,7 @@
       if (badKey(k) || !/^-?\d+$/.test(k) ||
           !v || typeof v !== 'object' || Array.isArray(v)) return;
       var cur = ST.d[k] || (ST.d[k] = {l: 0, r: 0, q: 0, s: 0});
-      ['l', 'r', 'q', 's', 'ml', 'lc'].forEach(function (f) {
+      ['l', 'r', 'q', 's', 'ml', 'lc', 'a'].forEach(function (f) {
         var nv = +v[f];
         if (isFinite(nv) && nv > 0)
           cur[f] = Math.max(cur[f] || 0, Math.min(100000, Math.floor(nv)));

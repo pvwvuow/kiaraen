@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.6';
+  var APP_VERSION = '0.10.7';
   window.KIARA_VERSION = APP_VERSION;
 
   /* ── diagnostics (2026-12-27: «یه سیستم لاگ و بررسی هم برای خودت
@@ -47,6 +47,26 @@
     diagT = setTimeout(diagFlush, 2500);
   }
   window.KDiag = diag;
+  window.KDiagFlush = function () { clearTimeout(diagT); diagFlush(); };
+  /* Previous-run evidence: native update journal + last crash are
+     consumed once on launch and forwarded to /diag, so an update
+     crash is visible without the user reporting anything. */
+  try {
+    if (window.KiaraNative && KiaraNative.consumeDiagJournal) {
+      var dj = JSON.parse(KiaraNative.consumeDiagJournal() || '{}');
+      String(dj.journal || '').split('\n').forEach(function (line) {
+        var step = line.trim().split(' ').slice(1).join(' ');
+        if (step) diag('update.step', step.indexOf('fail') < 0, step.slice(0, 64),
+          {stage: step.slice(0, 64), versionCode: 21});
+      });
+      if (dj.crash) {
+        var cl = String(dj.crash).split('\n');
+        diag('crash', false, 'native', {msg: cl.slice(0, 6).join(' | ').slice(0, 120),
+          name: (cl.filter(function (l) { return /Exception|Error/.test(l); })[0] || '').slice(0, 120)});
+      }
+      if (dj.journal || dj.crash) window.KDiagFlush();
+    }
+  } catch (e) {}
   function diagFlush() {
     if (diagFlushing) return;
     var q = diagQueue();
@@ -841,6 +861,9 @@
         try { localLearned = KL._t.stats().learned; } catch (e) {}
         diag('sync.local', localLearned === learned, 'applied',
           {learned: learned, local: localLearned});
+        diag('sync.parity', true, 'ok',
+          {count: r.state.coins || 0, xp: r.state.xp || 0,
+           learned: learned, result: 'coins=' + (r.state.coins || 0)});
         return Sync.push().then(function () { return done(); });
       }
       try { localStorage.setItem(STKEY, merged); } catch (e) {}
@@ -1021,7 +1044,7 @@
           }));
         }
       }
-      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0}); return false; });
+      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,msg:String((e&&e.body&&(e.body.code||e.body.message))||'').slice(0,80)}); return false; });
     });
   };
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes

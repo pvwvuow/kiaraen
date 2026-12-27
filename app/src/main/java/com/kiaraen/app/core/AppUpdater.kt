@@ -1,5 +1,6 @@
 package com.kiaraen.app.core
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -187,8 +188,31 @@ object AppUpdater {
         data class Failed(val messageFa: String) : InstallResult()
     }
 
+    // filesDir, not cacheDir: Samsung's cleaner / the system can purge
+    // cache between download and install, and some OEM installers fail
+    // to read a cache-dir APK through FileProvider ("app not
+    // installed" with Kiara already killed for the replace).
     private fun updateDir(context: Context): File =
-        File(context.cacheDir, "updates").apply { mkdirs() }
+        File(context.filesDir, "updates").apply { mkdirs() }
+
+    /**
+     * Update-step journal (files/update-journal.log): one line per step,
+     * written BEFORE the risky step, so a crash/kill mid-update still
+     * leaves evidence. The page consumes it on next launch and forwards
+     * it to /diag (KiaraWebHost Bridge.consumeUpdateJournal) — before
+     * this, an update crash left no server-side trace at all.
+     */
+    fun journal(context: Context, step: String) {
+        runCatching {
+            File(context.filesDir, "update-journal.log")
+                .appendText("${System.currentTimeMillis()} $step\n")
+        }
+    }
+
+    fun consumeJournal(context: Context): String = runCatching {
+        val f = File(context.filesDir, "update-journal.log")
+        if (!f.isFile) "" else f.readText().also { f.delete() }
+    }.getOrDefault("")
 
     fun downloadedApk(context: Context, apkName: String): File =
         File(updateDir(context), apkName.substringAfterLast('/'))
@@ -299,27 +323,49 @@ object AppUpdater {
      * Returns a Persian failure message, or null when installable.
      */
     fun preflight(context: Context, apk: File): String? {
+        // NEVER throw: this runs right before handing to the installer,
+        // and an uncaught Error here crashed the app on tap (v0.10.5:
+        // longVersionCode/signingInfo are API 28+, minSdk is 26, and
+        // the calls sat outside any try — NoSuchMethodError on
+        // Android 8.x phones like an un-updated Galaxy S9+).
+        return runCatching { preflightInner(context, apk) }.getOrNull()
+    }
+
+    private fun preflightInner(context: Context, apk: File): String? {
         val pm = context.packageManager
+        val certFlag = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+        }
         val archive = runCatching {
-            pm.getPackageArchiveInfo(
-                apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES,
-            )
+            pm.getPackageArchiveInfo(apk.absolutePath, certFlag)
         }.getOrNull() ?: return "فایل آپدیت خوانا نیست؛ دوباره دانلود کن"
         if (archive.packageName != context.packageName) {
             return "فایل آپدیت برای این برنامه نیست؛ نصب نشد"
         }
-        if (archive.longVersionCode <= BuildConfig.VERSION_CODE) {
+        @Suppress("DEPRECATION")
+        val archiveCode = if (Build.VERSION.SDK_INT >= 28) {
+            archive.longVersionCode
+        } else {
+            archive.versionCode.toLong()
+        }
+        if (archiveCode <= BuildConfig.VERSION_CODE) {
             return "این فایل از نسخهٔ فعلی جدیدتر نیست؛ نصب نشد"
         }
         val installed = runCatching {
-            pm.getPackageInfo(
-                context.packageName, PackageManager.GET_SIGNING_CERTIFICATES,
-            )
+            pm.getPackageInfo(context.packageName, certFlag)
         }.getOrNull() ?: return null // cannot verify; let installer decide
-        fun certs(info: android.content.pm.PackageInfo): Set<String> =
-            info.signingInfo?.apkContentsSigners
+        fun certs(info: android.content.pm.PackageInfo): Set<String> {
+            val signers = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners?.toList()
+            } else {
+                @Suppress("DEPRECATION") info.signatures?.toList()
+            }
+            return signers
                 ?.map { it.toByteArray().joinToString("") { b -> "%02x".format(b) } }
                 ?.toSet() ?: emptySet()
+        }
         val a = certs(archive); val b = certs(installed)
         if (a.isNotEmpty() && b.isNotEmpty() && a.intersect(b).isEmpty()) {
             return "امضای نسخهٔ جدید با نسخهٔ نصب‌شده یکی نیست و اندروید " +
@@ -333,11 +379,18 @@ object AppUpdater {
 
     /** Hands the downloaded APK to the Android package installer. */
     fun install(context: Context, apk: File): InstallResult {
+        journal(context, "install.start")
         if (!apk.isFile || apk.length() <= 0) {
+            journal(context, "install.no-file")
             return InstallResult.Failed("فایل آپدیت پیدا نشد؛ دوباره دانلود کن")
         }
-        preflight(context, apk)?.let { return InstallResult.Failed(it) }
+        preflight(context, apk)?.let {
+            journal(context, "install.preflight-fail")
+            return InstallResult.Failed(it)
+        }
+        journal(context, "install.preflight-ok")
         if (!canInstall(context)) {
+            journal(context, "install.permission")
             openInstallPermissionSettings(context)
             return InstallResult.NeedsInstallPermission
         }
@@ -347,17 +400,25 @@ object AppUpdater {
                 "${context.packageName}.fileprovider",
                 apk,
             )
+            journal(context, "install.open")
             context.startActivity(
                 Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
+                    // ClipData carries the grant to OEM installers that
+                    // ignore the data-URI grant (Samsung): without it
+                    // they cannot read the APK and the install dies
+                    // after Kiara is already killed for the replace.
+                    clipData = ClipData.newUri(context.contentResolver, "kiara-update", uri)
                     addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
                             Intent.FLAG_ACTIVITY_NEW_TASK,
                     )
                 },
             )
+            journal(context, "install.opened")
             InstallResult.InstallerOpened
         } catch (t: Throwable) {
+            journal(context, "install.fail:${t.javaClass.simpleName}")
             InstallResult.Failed("نصب‌کنندهٔ اندروید باز نشد؛ دوباره تلاش کن")
         }
     }

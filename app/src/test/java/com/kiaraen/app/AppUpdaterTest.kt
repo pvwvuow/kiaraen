@@ -8,7 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** In-app update: release parsing + version comparison (no network). */
 @RunWith(AndroidJUnit4::class)
@@ -104,6 +106,32 @@ class AppUpdaterTest {
             ),
         )
         assertFalse(AppUpdater.isAllowedApkUrl(null))
+    }
+
+    @Test
+    @Config(sdk = [27])
+    fun `preflight never throws on API 27 (v0_10_5 update crash)`() {
+        // v0.10.5 preflight called longVersionCode/signingInfo (API 28+)
+        // outside any try: NoSuchMethodError crashed the app on tap on
+        // Android 8.x. A missing/garbage APK must answer, not throw.
+        val ctx = RuntimeEnvironment.getApplication()
+        val garbage = File(ctx.cacheDir, "garbage.apk").apply { writeText("not an apk") }
+        val msg = AppUpdater.preflight(ctx, garbage)
+        assertTrue(msg == null || msg.isNotBlank())
+        val missing = AppUpdater.install(ctx, File(ctx.cacheDir, "nope.apk"))
+        assertTrue(missing is AppUpdater.InstallResult.Failed)
+    }
+
+    @Test
+    fun `update journal survives and is consumed once`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        AppUpdater.consumeJournal(ctx)
+        AppUpdater.journal(ctx, "download.start")
+        AppUpdater.journal(ctx, "install.open")
+        val out = AppUpdater.consumeJournal(ctx)
+        assertTrue(out.contains("download.start"))
+        assertTrue(out.contains("install.open"))
+        assertEquals("", AppUpdater.consumeJournal(ctx))
     }
 
     @Test

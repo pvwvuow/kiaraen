@@ -41,7 +41,6 @@ import com.kiaraen.app.core.TtsPlayer
 import com.kiaraen.app.data.local.AppPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -582,7 +581,13 @@ class KiaraWebHost(private val activity: ComponentActivity) {
          */
         @JavascriptInterface
         fun checkUpdate() {
+            // An uncaught throw in this coroutine crashes the whole app
+            // (that is what "tap update → app closes" was). Every update
+            // step is journaled before it runs and failures answer the
+            // page instead of killing the process.
+            AppUpdater.journal(app, "check.start")
             activity.lifecycleScope.launch(Dispatchers.IO) {
+              try {
                 val payload = when (val r = AppUpdater.check()) {
                     is AppUpdater.CheckResult.Found -> org.json.JSONObject()
                         .put("ok", true)
@@ -596,7 +601,17 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                         .put("message", r.messageFa)
                         .put("currentVersion", BuildConfig.VERSION_NAME)
                 }
+                AppUpdater.journal(app, "check.done")
                 emitUpdateEvent("onCheck", payload)
+              } catch (t: Throwable) {
+                AppUpdater.journal(app, "check.fail:${t.javaClass.simpleName}")
+                emitUpdateEvent(
+                    "onCheck",
+                    org.json.JSONObject().put("ok", false)
+                        .put("message", "بررسی آپدیت نشد؛ دوباره تلاش کن")
+                        .put("currentVersion", BuildConfig.VERSION_NAME),
+                )
+              }
             }
         }
 
@@ -611,7 +626,9 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 )
                 return
             }
+            AppUpdater.journal(app, "download.start")
             activity.lifecycleScope.launch(Dispatchers.IO) {
+              try {
                 val release = AppUpdater.ReleaseInfo(
                     versionName = "",
                     versionCode = null,
@@ -629,6 +646,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     )
                 }
                 if (file == null) {
+                    AppUpdater.journal(app, "download.fail")
                     emitUpdateEvent(
                         "onInstall",
                         org.json.JSONObject().put("ok", false)
@@ -636,7 +654,11 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     )
                     return@launch
                 }
-                when (val r = withContext(Dispatchers.Main) { AppUpdater.install(app, file) }) {
+                AppUpdater.journal(app, "download.done")
+                // install() preflights (APK parse + certs) — keep that
+                // off the main thread; only startActivity needs it, and
+                // AppUpdater.install is safe from any thread.
+                when (val r = AppUpdater.install(app, file)) {
                     AppUpdater.InstallResult.InstallerOpened -> emitUpdateEvent(
                         "onInstall",
                         org.json.JSONObject().put("ok", true).put("state", "installer"),
@@ -654,17 +676,49 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                         org.json.JSONObject().put("ok", false).put("message", r.messageFa),
                     )
                 }
+              } catch (t: Throwable) {
+                AppUpdater.journal(app, "update.fail:${t.javaClass.simpleName}")
+                emitUpdateEvent(
+                    "onInstall",
+                    org.json.JSONObject().put("ok", false)
+                        .put("message", "آپدیت نشد؛ دوباره تلاش کن یا فایل را دستی بگیر"),
+                )
+              }
             }
+        }
+
+        /**
+         * Update journal + last crash from the previous run, consumed
+         * once: the page forwards them to /diag on launch, so a crash
+         * during update is visible server-side without Mohammad
+         * having to report or share anything.
+         */
+        @JavascriptInterface
+        fun consumeDiagJournal(): String {
+            val journal = AppUpdater.consumeJournal(app)
+            val crash = runCatching {
+                val f = File(app.filesDir, "last_crash.txt")
+                if (f.isFile) f.readText().also { f.delete() } else ""
+            }.getOrDefault("")
+            return org.json.JSONObject()
+                .put("journal", journal)
+                .put("crash", crash.take(2000))
+                .toString()
         }
 
         private fun emitUpdateEvent(fn: String, payload: org.json.JSONObject) {
             val quoted = org.json.JSONObject.quote(payload.toString())
             activity.runOnUiThread {
-                if (!activity.isDestroyed) {
-                    webView?.evaluateJavascript(
-                        "window.KiaraUpdate && KiaraUpdate.$fn && KiaraUpdate.$fn($quoted)",
-                        null,
-                    )
+                // evaluateJavascript on a destroyed WebView throws on the
+                // UI thread and crashes the app — progress callbacks can
+                // land after the activity/WebView is gone.
+                runCatching {
+                    if (!activity.isDestroyed) {
+                        webView?.evaluateJavascript(
+                            "window.KiaraUpdate && KiaraUpdate.$fn && KiaraUpdate.$fn($quoted)",
+                            null,
+                        )
+                    }
                 }
             }
         }
