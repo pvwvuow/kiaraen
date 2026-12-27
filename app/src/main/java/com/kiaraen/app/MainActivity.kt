@@ -81,6 +81,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         super.onCreate(savedInstanceState)
+        // The theme window background is the splash picture (yellow +
+        // Kiara) for the launch window; once created, swap it to the
+        // page colour so it never peeks out behind the running UI
+        // (keyboard resize, overscroll, transitions).
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(
+                if (dark) KiaraWebHost.DARK_BG else KiaraWebHost.BG,
+            ),
+        )
         handledAuthUri = savedInstanceState?.getString(KEY_HANDLED_AUTH)
         // Warm speech for both UIs: the native fallback's first «بلندگو»
         // tap used to land on a cold engine and say nothing.

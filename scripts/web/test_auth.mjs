@@ -303,7 +303,8 @@ console.log("ok - Compose fallback parity guards (toggles/continue/economy/profi
   console.log("ok - save flush on hide/unload + manual/mistake tombstone sync guards");
 }
 
-if ((src.match(/recoveryPending\(\)\) return Promise\.resolve\(false\)/g)||[]).length < 3) {
+if ((src.match(/recoveryPending\(\)\) return Promise\.resolve\(false\)/g)||[]).length +
+    (src.match(/recoveryPending\(\)\) return Promise\.resolve\(fail\('recovery'\)\)/g)||[]).length < 3) {
   console.error("FAIL: recovery session must not sync prior account"); process.exit(1);
 }
 console.log("ok - recovery sync gate guards");
@@ -584,3 +585,110 @@ for (const needle of ["var authBound = false;",
   }
 }
 console.log("ok - bind-once + in-flight account-switch + session/telegram guards");
+
+// botSync root fix (2026-12-27): a fresh Telegram-login account has no
+// local blob — the initial bot->app import must still run (state {}),
+// the 5-min throttle must stamp ONLY after a successful linked merge
+// (unlinked/failed attempts stay retryable), cold start must bot-sync
+// after pull, and a manual sync must surface its real result.
+{
+  const bStart = src.indexOf("function botSync(force, opts)");
+  const bEnd = src.indexOf("function patchProfileRow");
+  if (bStart < 0 || bEnd < 0) { console.error("FAIL: botSync not found"); process.exit(1); }
+  const store = new Map(), sstore = new Map();
+  const ls = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+  const ss = {
+    getItem: k => (sstore.has(k) ? sstore.get(k) : null),
+    setItem: (k, v) => sstore.set(k, String(v)),
+    removeItem: k => sstore.delete(k),
+  };
+  let apiCalls = 0, apiImpl = null, reloads = 0;
+  const ctx = {
+    console, localStorage: ls, sessionStorage: ss,
+    window: {}, KL: undefined, location: { reload: () => { reloads++; } },
+    BKEY: "kiara.botsync.v1", STKEY: "kiara.v1", N: null,
+    recoveryPending: () => false, isLogged: () => true, uid: () => "u1",
+    token: () => Promise.resolve("tok"),
+    botApi: (path, body) => { apiCalls++; return apiImpl(path, body); },
+    plainObj: x => (x && typeof x === "object" && !Array.isArray(x)) ? x : {},
+    blobToPayload: b => ({ words: b.w || {} }),
+    bumpTs: () => {},
+    Sync: { push: () => Promise.resolve(true) },
+  };
+  vm.createContext(ctx);
+  const { botSync, botSyncMsg } = vm.runInContext(
+    src.slice(bStart, bEnd) + "\n({botSync, botSyncMsg})", ctx);
+  const fail = m => { console.error("FAIL: botSync", m); process.exit(1); };
+
+  // 1) fresh account: no blob at all -> sends {}, imports, learned
+  //    counts b>=1 with the manual-word rp>=2 gate, throttle stamps,
+  //    manual toast is stashed across the reload.
+  apiImpl = (path, body) => {
+    if (path !== "/auth/sync") fail("wrong path " + path);
+    if (JSON.stringify(body.state) !== "{}") fail("empty blob must send {}");
+    return Promise.resolve({ linked: true, state: { xp: 1466, w: {
+      a: { b: 1 }, b: { b: 1, mn: 1, rp: 1 }, c: { b: 0 } } } });
+  };
+  let r = await botSync(true, { manual: true });
+  if (!r.ok || r.learned !== 1) fail("fresh import " + JSON.stringify(r));
+  if (!store.get("kiara.botsync.v1")) fail("throttle not stamped after success");
+  if (!store.get("kiara.v1") || reloads !== 1) fail("merged blob not adopted");
+  if (!(sstore.get("kiara.botsync.toast") || "").includes("۱"))
+    fail("manual success toast not stashed for after reload");
+
+  // 2) throttled right after a success (non-force), no API call
+  apiCalls = 0;
+  r = await botSync(false);
+  if (r.ok || r.reason !== "throttled" || apiCalls !== 0)
+    fail("post-success throttle " + JSON.stringify(r));
+
+  // 3) unlinked: no throttle stamp, immediate retry reaches the API
+  store.delete("kiara.botsync.v1");
+  apiImpl = () => Promise.resolve({ linked: false });
+  r = await botSync(false);
+  if (r.ok || r.reason !== "unlinked") fail("unlinked " + JSON.stringify(r));
+  if (store.get("kiara.botsync.v1")) fail("unlinked attempt stamped throttle");
+  apiCalls = 0;
+  r = await botSync(false);
+  if (apiCalls !== 1) fail("retry after unlinked was throttled");
+  if (!botSyncMsg(r).includes("وصل نیست")) fail("unlinked toast dishonest");
+
+  // 4) network error: no throttle stamp either
+  apiImpl = () => Promise.reject(new Error("offline"));
+  r = await botSync(false);
+  if (r.ok || r.reason !== "error") fail("error " + JSON.stringify(r));
+  if (store.get("kiara.botsync.v1")) fail("failed attempt stamped throttle");
+  if (!botSyncMsg(r).includes("نشد")) fail("failure toast dishonest");
+
+  // 5) local state moved in flight -> live merge + synchronous refresh,
+  //    no reload over the user's actions
+  store.set("kiara.v1", JSON.stringify({ w: {} }));
+  let flushes = 0, applied = null, refreshed = 0;
+  ctx.window.KL = ctx.KL = {
+    flushSave: () => { if (++flushes > 1)
+      store.set("kiara.v1", JSON.stringify({ w: {}, xp: 1 })); },
+    applySyncPayload: p => { applied = p; },
+    refresh: () => { refreshed++; },
+  };
+  reloads = 0;
+  apiImpl = () => Promise.resolve({ linked: true,
+    state: { w: { a: { b: 1 } }, xp: 10 } });
+  r = await botSync(true, { manual: true });
+  if (!r.ok || r.learned !== 1 || r.reloading) fail("live merge " + JSON.stringify(r));
+  if (!applied || refreshed !== 1 || reloads !== 0)
+    fail("live merge must apply + refresh without reload");
+  if (!botSyncMsg(r).includes("۱")) fail("success toast lacks learned count");
+
+  // 6) wiring: cold start + resume chain botSync after pull; the
+  //    settings telegram row reports the manual result.
+  const chained = src.split("Sync.pull(false).then(function () { botSync(false); })").length - 1;
+  if (chained < 2) fail("cold-start/resume botSync chain missing");
+  if (!src.includes("botSync(true, {manual: true})") ||
+      !src.includes("K.toast(botSyncMsg(res))"))
+    fail("manual sync result toast missing");
+  console.log("ok - botSync fresh-import/throttle/manual-toast guards");
+}

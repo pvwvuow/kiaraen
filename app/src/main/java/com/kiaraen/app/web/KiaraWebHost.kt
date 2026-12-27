@@ -10,8 +10,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -20,6 +20,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -32,6 +34,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.kiaraen.app.BuildConfig
+import com.kiaraen.app.R
 import com.kiaraen.app.core.AppUpdater
 import com.kiaraen.app.core.ReminderScheduler
 import com.kiaraen.app.core.TtsPlayer
@@ -74,6 +77,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     }
 
     private var webView: WebView? = null
+    private var splash: View? = null
     private var pageReady = false
     private var pendingAuthCallback: String? = null
     private var insetTopCss = 0f
@@ -162,6 +166,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url?.startsWith("file:///android_asset/") != true) return
                 pageReady = true
+                hideSplash()
                 pushInsets()
                 pendingAuthCallback?.let { deliverAuthCallback(it) }
             }
@@ -182,6 +187,55 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        // Loading splash over the WebView until the page is ready: cold
+        // start used to show a blank cream screen while the page parsed.
+        // Same picture as the system splash + CSS splash (yellow + Kiara
+        // head disc), so the three hand over without a flash. Failsafe
+        // removal in case onPageFinished never arrives.
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val splashView = FrameLayout(activity).apply {
+            setBackgroundColor(Color.parseColor("#FECE01"))
+            isClickable = true // swallow taps meant for the not-yet-ready page
+            addView(
+                ImageView(activity).apply {
+                    setImageResource(R.drawable.ic_launcher_foreground)
+                    contentDescription = null
+                },
+                FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER).apply {
+                    bottomMargin = dp(56)
+                },
+            )
+            addView(
+                ProgressBar(activity).apply {
+                    isIndeterminate = true
+                    indeterminateTintList =
+                        android.content.res.ColorStateList.valueOf(Color.parseColor("#1C1A17"))
+                },
+                FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER).apply {
+                    topMargin = dp(190)
+                },
+            )
+        }
+        splash = splashView
+        root.addView(
+            splashView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        splashView.postDelayed({ hideSplash() }, 8000)
+        // Native pronunciation that failed everywhere retries in the page
+        // (WebView audio stack) instead of staying silent.
+        TtsPlayer.onSpeechFailed = { text ->
+            activity.runOnUiThread {
+                if (!activity.isDestroyed) {
+                    webView?.evaluateJavascript(
+                        "window.KL && KL.sayFailed && KL.sayFailed(" +
+                            org.json.JSONObject.quote(text) + ")",
+                        null,
+                    )
+                }
+            }
+        }
         // Theme was already read once by MainActivity for the chrome;
         // reading DataStore again here blocked the main thread a second
         // time on every cold start.
@@ -237,6 +291,8 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
                 override fun onDestroy(owner: LifecycleOwner) {
                     pageReady = false
+                    splash = null
+                    TtsPlayer.onSpeechFailed = null
                     permissionCallbacks.clear()
                     val view = webView
                     webView = null
@@ -250,6 +306,14 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             },
         )
         return true
+    }
+
+    private fun hideSplash() {
+        val view = splash ?: return
+        splash = null
+        view.animate().alpha(0f).setDuration(300).withEndAction {
+            (view.parent as? ViewGroup)?.removeView(view)
+        }.start()
     }
 
     /**
@@ -352,31 +416,35 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     inner class Bridge {
         private val app: Context get() = activity.applicationContext
 
+        /** False = not queued; the page falls back to streamed audio. */
         @JavascriptInterface
-        fun speak(text: String?, rate: Double) {
+        fun speak(text: String?, rate: Double): Boolean {
             val t = text?.trim().orEmpty()
-            if (t.isEmpty()) return
+            if (t.isEmpty()) return false
             val r = when {
                 rate < 0.8 -> "slow"
                 rate > 1.2 -> "fast"
                 else -> "normal"
             }
             activity.runOnUiThread { TtsPlayer.speakWord(app, t, r) }
+            return true
         }
 
+        /** False = not queued; the page falls back to streamed audio. */
         @JavascriptInterface
-        fun speakQueue(wordsJson: String?, rate: Double) {
+        fun speakQueue(wordsJson: String?, rate: Double): Boolean {
             val words = runCatching {
                 val arr = org.json.JSONArray(wordsJson ?: "[]")
                 (0 until arr.length()).map { arr.optString(it) }
             }.getOrDefault(emptyList())
-            if (words.isEmpty()) return
+            if (words.isEmpty()) return false
             val r = when {
                 rate < 0.8 -> "slow"
                 rate > 1.2 -> "fast"
                 else -> "normal"
             }
             activity.runOnUiThread { TtsPlayer.speakQueue(app, words, r) }
+            return true
         }
 
         @JavascriptInterface
@@ -474,10 +542,11 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     "bad" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
                     else -> HapticFeedbackConstants.KEYBOARD_TAP
                 }
-                runCatching {
-                    webView?.performHapticFeedback(c)
-                    webView?.playSoundEffect(SoundEffectConstants.CLICK)
-                }
+                // Haptic only: the page plays its own WebAudio click pop.
+                // The old system playSoundEffect(CLICK) here was silent
+                // whenever touch sounds were off, and would double the
+                // pop on phones where they are on.
+                runCatching { webView?.performHapticFeedback(c) }
             }
         }
 

@@ -685,27 +685,145 @@
 
   /* ── feedback ── */
   KL.toast = function (t) { K.toast(t); };
-  var sayAudio = null;
-  function sayOnline(t, rate) {
-    /* last resort when neither the native bridge nor speechSynthesis
-       exists (Android WebView has no Web Speech API): stream the
-       pronunciation; honest toast if even that fails (offline) */
+
+  /* Click pop, synthesized with WebAudio: the old path relied on the
+     Android system click (playSoundEffect), which is silent whenever the
+     phone's touch-sounds setting is off — i.e. most phones, so buttons
+     felt dead. A 70ms soft pop always plays (gesture-unlocked), gated by
+     the «صداها» setting. kind: tap | ok | bad. */
+  var audioCtx = null, pops = 0;
+  function pop(kind) {
+    if (!ST.set.sound) return false;
     try {
-      if (sayAudio) { sayAudio.pause(); sayAudio = null; }
-      sayAudio = new Audio('https://translate.google.com/translate_tts' +
-        '?ie=UTF-8&client=tw-ob&tl=en&q=' + encodeURIComponent(t));
-      sayAudio.playbackRate = rate;
-      var p = sayAudio.play();
-      if (p && p.catch) p.catch(function () {
-        K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن');
-      });
-    } catch (e) { K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن'); }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var t0 = audioCtx.currentTime;
+      var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      var f = kind === 'ok' ? 880 : kind === 'bad' ? 240 : 640;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(120, f * 0.55), t0 + 0.07);
+      gain.gain.setValueAtTime(0.16, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.08);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t0); osc.stop(t0 + 0.09);
+      pops++;
+      return true;
+    } catch (e) { return false; }
   }
+  function buzz(kind) { if (N && N.haptic) { try { N.haptic(kind); } catch (e) {} } }
+  function fx(kind) { pop(kind); buzz(kind); }
+
+  /* Press feedback for EVERY tappable thing: shrink (.k-press in
+     kiara-shell.css, scale composes with design transforms) on
+     pointerdown, click pop + light haptic on a clean pointerup.
+     Delegated, so prototype div-buttons, kp overlays, bottom nav and
+     auth screens all get it without per-button wiring. Scrolling away
+     (move > 12px / pointercancel) cancels both. Quiz options and
+     speaker buttons skip the pop: they already play fx / pronunciation
+     and a pop on top would mask it. */
+  var pressEl = null, pressX = 0, pressY = 0, pressMoved = false;
+  function pressTarget(e) {
+    var el = e.target;
+    for (var i = 0; el && el !== document.body && i < 5; i++, el = el.parentElement) {
+      if (el.disabled) return null;
+      var tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return null;
+      if (tag === 'BUTTON' || tag === 'A' ||
+          (el.getAttribute && el.getAttribute('role') === 'button')) return el;
+      try {
+        if (window.getComputedStyle(el).cursor === 'pointer') return el;
+      } catch (err) {}
+    }
+    return null;
+  }
+  function pressClear() {
+    if (pressEl) {
+      pressEl.classList.remove('k-press');
+      pressEl.style.removeProperty('--k-press-scale');
+      pressEl = null;
+    }
+  }
+  if (document.addEventListener) {
+    document.addEventListener('pointerdown', function (e) {
+      pressClear();
+      var el = pressTarget(e);
+      if (!el) return;
+      pressEl = el; pressX = e.clientX; pressY = e.clientY; pressMoved = false;
+      var w = el.getBoundingClientRect ? el.getBoundingClientRect().width : 0;
+      el.style.setProperty('--k-press-scale', w > 280 ? '.985' : w > 150 ? '.97' : '.94');
+      el.classList.add('k-press');
+    }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!pressEl || pressMoved) return;
+      if (Math.abs(e.clientX - pressX) > 12 || Math.abs(e.clientY - pressY) > 12) {
+        pressMoved = true; pressClear();
+      }
+    }, true);
+    document.addEventListener('pointerup', function () {
+      var el = pressEl, moved = pressMoved;
+      pressClear();
+      if (!el || moved) return;
+      var quiet = el.closest && el.closest(
+        '.opt,[data-say],.spk,.kh-say,.tsb,.kp-toggle,.mtoggle');
+      if (!quiet) { pop('tap'); buzz('tap'); }
+    }, true);
+    document.addEventListener('pointercancel', pressClear, true);
+  }
+
+  /* Pronunciation. Order: native TTS bridge -> speechSynthesis (browser
+     preview) -> streamed audio. The native side is fire-and-forget, so a
+     phone with no English voice used to fail SILENTLY and the web layer
+     never fell back (Mohammad: speaker tapped, nothing). Now the bridge
+     returns false when it cannot even queue, and native calls
+     KL.sayFailed(text) when TTS + its own online chain all fail, which
+     retries here through the WebView audio stack, then toasts honestly.
+     Streamed audio itself tries several hosts: translate.google.com is
+     unreachable on some networks where the others work. */
+  var sayAudio = null, saySeq = 0;
+  function sayUrls(t) {
+    var q = encodeURIComponent(t);
+    return [
+      'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=' + q,
+      'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=' + q,
+      'https://dict.youdao.com/dictvoice?audio=' + q + '&type=2'
+    ];
+  }
+  function sayOnline(t, rate) {
+    var urls = sayUrls(t), i = 0, seq = ++saySeq;
+    function attempt() {
+      if (seq !== saySeq) return; /* a newer tap / stopSay superseded us */
+      if (i >= urls.length) {
+        K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن');
+        return;
+      }
+      try {
+        if (sayAudio) { sayAudio.pause(); sayAudio = null; }
+        var a = new Audio(urls[i++]);
+        sayAudio = a;
+        a.playbackRate = rate;
+        var failed = false;
+        var next = function () { if (!failed) { failed = true; attempt(); } };
+        a.onerror = next;
+        var p = a.play();
+        if (p && p.catch) p.catch(next);
+      } catch (e) { attempt(); }
+    }
+    attempt();
+  }
+  KL.sayFailed = function (t) {
+    t = String(t || '').trim();
+    if (t) sayOnline(t, RATES[ST.set.rate] || 0.95);
+  };
   KL.say = function (t) {
     t = String(t || '').trim();
     if (!t) return;
     var rate = RATES[ST.set.rate] || 0.95;
-    if (N && N.speak) { try { N.speak(t, rate); return; } catch (e) {} }
+    if (N && N.speak) {
+      try { if (N.speak(t, rate) !== false) return; } catch (e) {}
+    }
     if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
       try {
         var u = new SpeechSynthesisUtterance(t);
@@ -719,7 +837,7 @@
   KL.sayQueue = function (words) {
     var rate = RATES[ST.set.rate] || 0.95;
     if (N && N.speakQueue) {
-      try { N.speakQueue(JSON.stringify(words), rate); return; } catch (e) {}
+      try { if (N.speakQueue(JSON.stringify(words), rate) !== false) return; } catch (e) {}
     }
     if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
       try {
@@ -735,11 +853,11 @@
     sayOnline(words.join(', '), rate);
   };
   KL.stopSay = function () {
-    if (N && N.stopSpeak) { try { N.stopSpeak(); return; } catch (e) {} }
+    saySeq++;
+    if (N && N.stopSpeak) { try { N.stopSpeak(); } catch (e) {} }
     try { speechSynthesis.cancel(); } catch (e) {}
     if (sayAudio) { try { sayAudio.pause(); } catch (e) {} sayAudio = null; }
   };
-  function fx(kind) { if (ST.set.sound && N && N.haptic) { try { N.haptic(kind); } catch (e) {} } }
   function later(msg, ms) { setTimeout(function () { K.toast(msg); }, ms || 700); }
 
   function goalCheck() {
@@ -2095,6 +2213,9 @@
   KL.syncPayload = buildSyncPayload;
   KL.applySyncPayload = applySyncPayload;
   KL.flushSave = flushSave;
+  /* synchronous home/profile repaint after an external merge (botSync);
+     applySyncPayload's refreshSoon is async, so stats could lag a toast */
+  KL.refresh = refresh;
   /* Account/profile name adoption must mutate the live state, not just
      localStorage — the next in-memory save used to overwrite it blank. */
   KL.adoptName = function (name, force) {
@@ -2196,6 +2317,7 @@
     startMistakesQuiz: startMistakesQuiz, restartQuiz: restartQuiz,
     sess: function () { return sess; },
     qkind: function () { return qkind; }, streak: streak, today: today,
+    pops: function () { return pops; }, pop: pop, sayUrls: sayUrls,
     smartHour: smartHour, effectiveRem: effectiveRem, recordActivity: recordActivity, goalMet: goalMet,
     levelDone: levelDone};
   safe(function () {
@@ -2209,4 +2331,9 @@
   refresh();
   syncRem(false);
   flushSave();
+  /* loading splash (kiara-shell.css) stays until kiara-pages has built
+     its overlays; this is only the failsafe if that script dies */
+  setTimeout(function () {
+    document.documentElement.classList.add('kready');
+  }, 2500);
 })();

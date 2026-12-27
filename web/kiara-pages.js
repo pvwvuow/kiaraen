@@ -407,7 +407,9 @@
     var discover = (window.KIARA && KIARA.DISCOVER) || [];
     el.innerHTML =
       top('واژه‌ها', 'مجموعه‌ها و سطح‌های یادگیری', 'book', false) +
-      '<div class="kp-search">' + clay('search') + '<span data-search></span></div>' +
+      '<div class="kp-search"><button class="kp-search-go" data-search-go ' +
+        'aria-label="جست‌وجو">' + clay('search') + '</button>' +
+        '<span data-search></span></div>' +
       '<div class="kp-sec"><h2>مجموعه‌های من</h2><a data-all role="button" tabindex="0">نمایش همه ‹</a></div>' +
       '<div class="kp-shelf" data-shelf></div>' +
       '<div class="kp-sec"><h2>کشف مجموعه‌ها</h2><a data-all2 role="button" tabindex="0">نمایش همه ‹</a></div>' +
@@ -419,7 +421,8 @@
           '</span></span>' + CHEV + '</button>';
       }).join('') + '</div>' +
       '<div class="kp-empty" data-search-empty style="display:none">' +
-        clay('search') + 'مجموعه‌ای با این نام پیدا نشد</div>' +
+        clay('search') + 'مجموعه‌ای با این نام نیست؛ برای جست‌وجوی واژه، ' +
+        'دکمهٔ ذره‌بین یا اینتر را بزن</div>' +
       '<button class="kp-hero kp-saved" data-saved>' + clay('bookmark', 'big') +
         '<span><b>واژه‌های ذخیره‌شده</b><span data-saved-n></span></span>' + CHEV +
       '</button>' +
@@ -436,6 +439,15 @@
       input.setAttribute('aria-label', 'جست‌وجوی واژه یا مجموعه');
       input.setAttribute('placeholder', 'جست‌وجوی واژه یا مجموعه…');
       $('[data-search]', el).appendChild(input);
+      /* visible search button: word search was Enter-only, so typing a
+         word just showed «مجموعه‌ای پیدا نشد» and looked broken */
+      var goBtn = $('[data-search-go]', el);
+      if (goBtn) goBtn.addEventListener('click', function () {
+        var q = input.value.trim();
+        if (!q) { input.focus(); return; }
+        input.blur();
+        if (window.KL && KL._t && KL._t.search) KL._t.search(q);
+      });
       input.addEventListener('input', function () {
         var q = input.value.trim(), qf = normFa(q);
         var hits = 0;
@@ -1179,7 +1191,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.1';
+  var FALLBACK_VERSION = '0.10.2';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1670,6 +1682,8 @@
   function start() {
     buildAll();
     sync();
+    /* app built: fade the CSS loading splash (kiara-shell.css) */
+    document.documentElement.classList.add('kready');
     setInterval(function () { buildAll(); sync(); }, 800);
     /* fill the newly shown page at once instead of up to 800ms later
        (empty shelf/days/bars flash on navigation) */

@@ -314,8 +314,10 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const root = path.join(__dirname, '..', '..');
   const pages = fs.readFileSync(path.join(root, 'web', 'kiara-pages.js'), 'utf8');
   eq(pages.includes('data-search-empty'), true, 'web search has an empty state');
-  eq(pages.includes('مجموعه‌ای با این نام پیدا نشد'), true,
+  eq(pages.includes('مجموعه‌ای با این نام نیست'), true,
     'web search empty state is honest Persian');
+  eq(pages.includes('data-search-go'), true,
+    'word search has a visible button, not Enter-only');
   const css = fs.readFileSync(path.join(root, 'web', 'kiara-pages.css'), 'utf8');
   eq(css.includes('.kp-sec a{font-size:12.5px;padding:12px 4px'), true,
     'see-all links keep a 40px+ touch target');
@@ -1440,6 +1442,39 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const gv = (gradle.match(/versionName = "([^"]+)"/) || [])[1];
   const fv = (pagesU.match(/FALLBACK_VERSION = '([^']+)'/) || [])[1];
   eq(fv, gv, 'web fallback version matches gradle versionName');
+}
+/* icon / splash / press feedback / pronunciation fallbacks (2026-12-27 audit) */
+{
+  const root = path.join(__dirname, '..', '..');
+  const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+  const exists = p => fs.existsSync(path.join(root, p));
+  eq(exists('app/src/main/res/drawable-nodpi/ic_launcher_foreground.png'), true,
+    'launcher foreground is the Kiara head png, not a plain vector K');
+  for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+    eq(exists(`app/src/main/res/mipmap-${d}/ic_launcher.png`) &&
+       exists(`app/src/main/res/mipmap-${d}/ic_launcher_round.png`), true,
+      `legacy launcher icons exist (${d})`);
+  }
+  eq(read('app/src/main/AndroidManifest.xml').includes('android:roundIcon'), true,
+    'manifest declares roundIcon');
+  eq(read('app/src/main/res/values-v31/themes.xml')
+      .includes('windowSplashScreenAnimatedIcon'), true,
+    'Android 12+ splash shows Kiara');
+  eq(read('app/src/main/res/values/themes.xml').includes('splash_background'), true,
+    'launch window is the splash, not blank cream');
+  const shell = read('web/kiara-shell.css');
+  eq(shell.includes('body::before') && shell.includes('kiara-head.png') &&
+     shell.includes('html.kready'), true,
+    'web loading splash paints before scripts, fades on kready');
+  eq(shell.includes('.k-press'), true, 'press scale feedback style exists');
+  const live = read('web/kiara-live.js');
+  eq(live.includes("addEventListener('pointerdown'") && live.includes('AudioContext'),
+    true, 'delegated press animation + WebAudio click pop');
+  eq(live.includes('KL.sayFailed') && live.includes('dict.youdao.com'), true,
+    'pronunciation has native-failure + multi-host online fallbacks');
+  const { KL } = loadApp();
+  eq(KL._t.sayUrls('happy').length >= 3, true, 'sayUrls tries several hosts');
+  eq(KL._t.sayUrls('happy')[0].includes('q=happy'), true, 'sayUrls encodes the word');
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall ok');
 process.exit(failures ? 1 : 0);

@@ -953,3 +953,8 @@ html.kdark .kp-flashpage .kp-say{margin:0}
 .kp-flash.slide-from-left{animation:kpSlideFromLeft .3s ease}
 .kp-navbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .kp-navbtn svg{width:17px;height:17px;flex:none}
+/* search magnifier is a real button now (word search was Enter-only) */
+.kp-search-go{flex:none;display:flex;align-items:center;justify-content:center;
+  width:42px;height:42px;border:none;border-radius:999px;background:#FECE01;
+  padding:0;cursor:pointer}
+.kp-search-go img{width:26px;height:26px}

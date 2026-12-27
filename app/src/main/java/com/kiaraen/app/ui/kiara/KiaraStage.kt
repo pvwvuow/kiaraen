@@ -1,9 +1,11 @@
 package com.kiaraen.app.ui.kiara
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -298,6 +300,24 @@ fun StageSheet(
 }
 
 /**
+ * Press shrink shared by the Compose buttons/tabs — the native twin of
+ * the WebView's .k-press. Buttons used to have indication=null and no
+ * scale, so taps felt dead.
+ */
+@Composable
+fun Modifier.kiaraPressScale(
+    interaction: MutableInteractionSource,
+    pressedScale: Float = 0.96f,
+): Modifier {
+    val pressed = interaction.collectIsPressedAsState().value
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        label = "kiaraPressScale",
+    ).value
+    return this.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+/**
  * Big pill action with a clay icon — the redesign's primary/secondary
  * button. Filled = vivid gold with OnGold text; outline = white sheet.
  */
@@ -313,8 +333,10 @@ fun BigAction(
     enabled: Boolean = true,
 ) {
     val shape = CircleShape
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
+            .kiaraPressScale(interaction, 0.97f)
             .height(height)
             .then(
                 if (filled) {
@@ -326,7 +348,12 @@ fun BigAction(
             .clip(shape)
             .background(if (filled) Gold else Cream, shape)
             .then(if (filled) Modifier else Modifier.border(1.5.dp, Line, shape))
-            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .clickable(
+                interactionSource = interaction,
+                indication = null, // press scale is the feedback, like the web UI
+                enabled = enabled,
+                role = Role.Button,
+            ) { onClick() }
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

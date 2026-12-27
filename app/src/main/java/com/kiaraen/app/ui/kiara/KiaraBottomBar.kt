@@ -110,6 +110,7 @@ private fun RowScope.TabItem(
     Column(
         modifier = modifier
             .weight(1f)
+            .kiaraPressScale(interaction, 0.92f)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,

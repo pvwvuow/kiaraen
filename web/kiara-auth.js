@@ -673,51 +673,104 @@
      marked words, study days) with this device's state blob and returns
      the union; we adopt it locally and push it to Supabase, so bot, app
      and cloud converge. Progress union-merges; explicit bookmark/collection/manual-word deletions travel as timestamped tombstones. */
-  function botSync(force) {
-    if (recoveryPending()) return Promise.resolve(false); /* never sync prior account into recovered one */
-    if (!isLogged()) return Promise.resolve(false);
+  /* Resolves {ok, linked, learned, reason, reloading?} — never rejects.
+     The 5-min BKEY throttle is stamped ONLY after a successful linked
+     merge: stamping it on unlinked/failed attempts (the old code did,
+     before even checking r.linked) silently blocked every retry for
+     5 minutes, and a missing/empty local blob aborted the sync before
+     the request — so a fresh Telegram-login account (owner-mismatch
+     wipe → reload → empty blob) never imported the bot's progress. */
+  function botSync(force, opts) {
+    var manual = !!(opts && opts.manual);
+    function fail(reason, linked) {
+      return {ok: false, linked: !!linked, learned: null, reason: reason};
+    }
+    if (recoveryPending()) return Promise.resolve(fail('recovery')); /* never sync prior account into recovered one */
+    if (!isLogged()) return Promise.resolve(fail('logged-out'));
     var last = 0;
     try { last = +(localStorage.getItem(BKEY) || 0); } catch (e) {}
-    if (!force && Date.now() - last < 5 * 60000) return Promise.resolve(false);
+    if (!force && Date.now() - last < 5 * 60000)
+      return Promise.resolve(fail('throttled'));
     if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
     var raw = null;
     try { raw = localStorage.getItem(STKEY); } catch (e) {}
     var blob = null;
     try { blob = raw ? JSON.parse(raw) : null; } catch (e) {}
-    if (!blob || typeof blob !== 'object' || Array.isArray(blob))
-      return Promise.resolve(false);
+    /* missing/corrupt/array blob = fresh account: send {} so the
+       Worker's union is just the bot progress (initial import) */
+    blob = plainObj(blob);
     var startUid = uid();
     return token().then(function (at) {
       return botApi('/auth/sync', {state: blob}, at);
     }).then(function (r) {
       /* account switched / deleted while in flight: never write or
          push the previous account's merged blob under the new one */
-      try { if (sessionStorage.getItem('kiara.tombstone')) return false; } catch (e) {}
-      if (!isLogged() || uid() !== startUid) return false;
-      try { localStorage.setItem(BKEY, String(Date.now())); } catch (e) {}
-      /* an array-shaped merged state must never replace local progress */
-      if (!r || !r.linked || !r.state || typeof r.state !== 'object' ||
-          Array.isArray(r.state)) return false;
+      try { if (sessionStorage.getItem('kiara.tombstone')) return fail('switched'); } catch (e) {}
+      if (!isLogged() || uid() !== startUid) return fail('switched');
+      /* an array-shaped merged state must never replace local progress;
+         unlinked/bad responses do NOT stamp the throttle — retry stays open */
+      if (!r || !r.linked) return fail('unlinked');
+      if (!r.state || typeof r.state !== 'object' || Array.isArray(r.state))
+        return fail('bad-response', true);
+      var learned = null;
+      if (typeof r.learned === 'number' && isFinite(r.learned)) learned = r.learned;
+      else {
+        /* same gate as kiara-live stats(): b>=1, manual words need rp>=2 */
+        var w = plainObj(r.state.w); learned = 0;
+        Object.keys(w).forEach(function (k) {
+          var e = w[k];
+          if (e && typeof e === 'object' && e.b >= 1 && (!e.mn || (e.rp || 0) >= 2))
+            learned++;
+        });
+      }
+      function done(extra) {
+        try { localStorage.setItem(BKEY, String(Date.now())); } catch (e) {}
+        return Object.assign({ok: true, linked: true, learned: learned,
+          reason: 'ok'}, extra || {});
+      }
       var merged = JSON.stringify(r.state);
-      if (merged === raw) return true;
+      if (merged === raw) return done();
       /* Progress made while the Worker was in flight lives in memory +
-         the debounced save: flush and re-read. If local state moved,
-         union-merge the bot state into the LIVE state instead of
-         replacing the blob and reloading over the user's actions. */
+         the debounced save: flush and re-read. If local state moved
+         (or there was no blob at all and the live layer has since
+         written its default state), union-merge the bot state into
+         the LIVE state instead of replacing the blob and reloading
+         over the user's actions. applySyncPayload already schedules
+         refreshSoon(); KL.refresh repaints home/profile synchronously
+         so a manual-sync toast never sits over stale stats. */
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       var raw2 = null;
       try { raw2 = localStorage.getItem(STKEY); } catch (e) {}
       if (raw2 && raw2 !== raw && window.KL && KL.applySyncPayload) {
         KL.applySyncPayload(blobToPayload(r.state));
         if (KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+        if (KL.refresh) { try { KL.refresh(); } catch (e) {} }
         bumpTs();
-        return Sync.push().then(function () { return true; });
+        return Sync.push().then(function () { return done(); });
       }
       try { localStorage.setItem(STKEY, merged); } catch (e) {}
       if (N && N.saveBackup) { try { N.saveBackup(merged); } catch (e) {} }
       bumpTs();
-      return Sync.push().then(function () { location.reload(); return true; });
-    }).catch(function () { return false; }); // bot unreachable ≠ app broken
+      var res = done({reloading: true});
+      /* a manual-sync success toast would die with the reload: stash
+         it for wire() to show on the fresh page */
+      if (manual) {
+        try { sessionStorage.setItem('kiara.botsync.toast', botSyncMsg(res)); } catch (e) {}
+      }
+      return Sync.push().then(function () { location.reload(); return res; });
+    }).catch(function () { return fail('error'); }); // bot unreachable ≠ app broken; no throttle stamp, retry stays open
+  }
+  function faNum(n) {
+    return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
+  }
+  function botSyncMsg(res) {
+    if (res && res.ok)
+      return res.learned != null
+        ? 'همگام شد ✅ ' + faNum(res.learned) + ' واژه یادگرفته‌شده'
+        : 'همگام شد ✅';
+    if (res && res.reason === 'unlinked')
+      return 'تلگرام به این حساب وصل نیست؛ همگام‌سازی انجام نشد';
+    return 'همگام‌سازی با ربات نشد؛ اینترنت رو چک کن و دوباره بزن';
   }
 
   function patchProfileRow(uid, fields) {
@@ -1554,8 +1607,14 @@
           window.__kTgUnlinkAt = 0; unlinkTelegram();
         } else {
           window.__kTgUnlinkAt = now;
-          botSync(true);
           if (K) K.toast('همگام‌سازی با ربات… برای جدا کردن تلگرام دوباره بزن');
+          /* manual sync must report its real result, not fail silently;
+             on the reload path botSync stashes the toast for wire() */
+          botSync(true, {manual: true}).then(function (res) {
+            if (res && res.reloading) return;
+            if (K) K.toast(botSyncMsg(res));
+            paintAccount();
+          });
         }
       });
     } else if (hit('#s-password')) {
@@ -1626,8 +1685,9 @@
     };
     KL.onResume = function () {
       if (prevResume) prevResume();
-      Sync.pull(false);
-      botSync(false);
+      /* chain, don't race: bot merge must union over the pulled cloud
+         state, not over the pre-pull blob */
+      Sync.pull(false).then(function () { botSync(false); });
       pushTheme();
     };
     if (!KL.adoptName) KL.adoptName = function (name) {
@@ -1641,7 +1701,13 @@
     };
 
     if (isLogged()) {
-      Sync.pull(false);
+      /* cold start MUST bot-sync too (throttled, success-only stamp):
+         Telegram login / owner-mismatch reloads land here, and without
+         this the initial bot→app import never happened until a manual
+         tap or resume. Chained after pull so the merges don't race;
+         if pull reloads to adopt cloud state, the next cold start
+         runs this again. */
+      Sync.pull(false).then(function () { botSync(false); });
       pullProfileRow(uid()).then(function (row) {
         if (row && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
       });
@@ -1650,6 +1716,14 @@
     // cold start ran go('login') before these hooks existed: apply now
     var cur = document.querySelector('.scr.on');
     paintAuthChrome(cur ? cur.id.replace('scr-', '') : 'home');
+    /* manual bot-sync success stashed before its reload (see botSync) */
+    try {
+      var pendingToast = sessionStorage.getItem('kiara.botsync.toast');
+      if (pendingToast) {
+        sessionStorage.removeItem('kiara.botsync.toast');
+        K.toast(pendingToast);
+      }
+    } catch (e) {}
   }
 
   /* kiara-live.js runs right after this file; its IIFE is synchronous. The

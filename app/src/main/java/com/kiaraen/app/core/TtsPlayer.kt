@@ -30,6 +30,18 @@ object TtsPlayer {
     @Volatile private var player: MediaPlayer? = null
     @Volatile private var lastEnglish: Pair<String, String>? = null
 
+    /**
+     * Set by the WebView host: called with the text when TTS and every
+     * online host failed, so the page can retry through its own audio
+     * stack and toast honestly. Without it (Compose fallback) a Toast
+     * says the same. Silence with no explanation was the bug report.
+     */
+    @Volatile var onSpeechFailed: ((String) -> Unit)? = null
+
+    // Bumped on every new online request / stop: a slow host answering
+    // after a newer tap must not start talking over it.
+    @Volatile private var onlineSeq = 0
+
     // Guarded by synchronized(this): the one utterance waiting for init.
     private var pending: Triple<String, Locale, String>? = null
 
@@ -58,6 +70,12 @@ object TtsPlayer {
             speak(context, clean.first(), Locale.US, rate)
             return
         }
+        if (!hasEnglishVoice(engine)) {
+            // per-word speakWith would restart the online player for each
+            // word and only the last would ever be heard
+            speakOnlineList(clean, rate)
+            return
+        }
         clean.forEachIndexed { i, w ->
             speakWith(engine, w, Locale.US, rate, flush = i == 0)
         }
@@ -65,9 +83,23 @@ object TtsPlayer {
 
     fun stop() {
         synchronized(this) { pending = null }
+        onlineSeq++
         runCatching { tts?.stop() }
         stopOnline()
     }
+
+    /**
+     * True only when the engine really has an English voice. Some
+     * engines (Samsung especially) report setLanguage(en) as available
+     * with no voice data installed, then speak() returns SUCCESS and
+     * plays silence — checking the voice list catches that phone.
+     */
+    private fun hasEnglishVoice(engine: TextToSpeech): Boolean = runCatching {
+        val voices = engine.voices
+        // a null/empty list means the engine cannot tell us; trust
+        // setLanguage's verdict in speakWith instead of going online
+        voices.isNullOrEmpty() || voices.any { it.locale?.language == "en" }
+    }.getOrDefault(true)
 
     private fun stopOnline() {
         val p = player
@@ -76,41 +108,98 @@ object TtsPlayer {
         runCatching { p?.release() }
     }
 
-    /** Streamed pronunciation when the device TTS cannot speak English. */
-    private fun speakOnline(text: String, rate: String) {
-        val ctx = appContext ?: return
+    /**
+     * Streamed pronunciation when the device TTS cannot speak English.
+     * Several hosts are tried in order — translate.google.com alone is
+     * unreachable on some networks (the old code then failed silently).
+     * A queue plays word by word; total failure is reported, never mute.
+     */
+    private fun speakOnline(text: String, rate: String) =
+        speakOnlineList(listOf(text), rate)
+
+    private fun onlineUrls(text: String): List<String> {
+        val q = Uri.encode(text.take(180))
+        return listOf(
+            "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=$q",
+            "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=$q",
+            "https://dict.youdao.com/dictvoice?audio=$q&type=2",
+        )
+    }
+
+    private fun speakOnlineList(words: List<String>, rate: String) {
+        val ctx = appContext ?: run { reportFailed(words.firstOrNull().orEmpty()); return }
+        val seq = ++onlineSeq
         stopOnline()
-        runCatching {
-            val url = "https://translate.google.com/translate_tts" +
-                "?ie=UTF-8&client=tw-ob&tl=en&q=" + Uri.encode(text.take(180))
-            val mp = MediaPlayer()
-            player = mp
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            mp.setDataSource(ctx, Uri.parse(url), mapOf("User-Agent" to "Mozilla/5.0"))
-            mp.setOnPreparedListener { m ->
-                runCatching {
-                    m.playbackParams = m.playbackParams.setSpeed(
-                        when (rate) {
-                            "slow" -> 0.7f
-                            "fast" -> 1.3f
-                            else -> 0.95f
-                        },
-                    )
+
+        fun playWord(index: Int) {
+            if (seq != onlineSeq) return
+            if (index >= words.size) return
+            val urls = onlineUrls(words[index])
+
+            fun attempt(host: Int) {
+                if (seq != onlineSeq) return
+                if (host >= urls.size) {
+                    if (index == 0 && words.size == 1) reportFailed(words[index])
+                    else playWord(index + 1) // one dead word must not kill the queue
+                    return
                 }
-                runCatching { m.start() }
+                stopOnline()
+                runCatching {
+                    val mp = MediaPlayer()
+                    player = mp
+                    mp.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    mp.setDataSource(ctx, Uri.parse(urls[host]), mapOf("User-Agent" to "Mozilla/5.0"))
+                    mp.setOnPreparedListener { m ->
+                        if (seq != onlineSeq) { stopOnline(); return@setOnPreparedListener }
+                        runCatching {
+                            m.playbackParams = m.playbackParams.setSpeed(
+                                when (rate) {
+                                    "slow" -> 0.7f
+                                    "fast" -> 1.3f
+                                    else -> 0.95f
+                                },
+                            )
+                        }
+                        runCatching { m.start() }
+                            .onFailure { attempt(host + 1) }
+                    }
+                    mp.setOnCompletionListener {
+                        if (player === it) stopOnline()
+                        playWord(index + 1)
+                    }
+                    mp.setOnErrorListener { m, _, _ ->
+                        if (player === m) stopOnline()
+                        attempt(host + 1)
+                        true
+                    }
+                    mp.prepareAsync()
+                }.onFailure { attempt(host + 1) }
             }
-            mp.setOnCompletionListener { if (player === it) stopOnline() }
-            mp.setOnErrorListener { m, _, _ ->
-                if (player === m) stopOnline()
-                true
+            attempt(0)
+        }
+        playWord(0)
+    }
+
+    private fun reportFailed(text: String) {
+        val cb = onSpeechFailed
+        if (cb != null) {
+            runCatching { cb(text) }
+            return
+        }
+        val ctx = appContext ?: return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                android.widget.Toast.makeText(
+                    ctx, "صدای تلفظ پخش نشد؛ اینترنت رو چک کن",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
-            mp.prepareAsync()
-        }.onFailure { stopOnline() }
+        }
     }
 
     private fun speak(context: Context, text: String, locale: Locale, rate: String) {
@@ -144,6 +233,11 @@ object TtsPlayer {
         val ok = runCatching {
             // A missing English voice pack must not read the word with a
             // Persian voice or stay silent: stream the pronunciation.
+            // setLanguage alone is not proof (see hasEnglishVoice).
+            if (locale.language == "en" && !hasEnglishVoice(engine)) {
+                speakOnline(text, rate)
+                return
+            }
             val lang = engine.setLanguage(locale)
             if (lang == TextToSpeech.LANG_MISSING_DATA ||
                 lang == TextToSpeech.LANG_NOT_SUPPORTED
