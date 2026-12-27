@@ -685,7 +685,7 @@ console.log("ok - bind-once + in-flight account-switch + session/telegram guards
 
   // 6) wiring: cold start + resume chain botSync after pull; the
   //    settings telegram row reports the manual result.
-  const chained = src.split("Sync.pull(false); ensureBotSync();").length - 1;
+  const chained = src.split("Sync.pull(false).then(function () { ensureBotSync(); });").length - 1;
   if (chained < 2) fail("cold-start/resume botSync chain missing");
   if (!src.includes("botSync(true, {manual: true})") ||
       !src.includes("K.toast(botSyncMsg(res))"))

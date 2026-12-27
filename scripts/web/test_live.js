@@ -562,8 +562,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq((auth.match(/kiara\.tombstone/g) || []).length >= 2 &&
      live.includes("sessionStorage.getItem('kiara.tombstone')"), true,
     'delete/switch tombstone blocks in-memory resurrection');
-  eq(auth.includes('sessionStorage.getItem(AKEY) !== String(srv)'), true,
-    'adopt guard is per server version, not once per session');
+  eq(auth.includes('adopt-skipped') && !auth.includes('localStorage.setItem(STKEY, JSON.stringify(row.data))'), true,
+    'cloud blob never adopted wholesale over bot merge');
   eq(live.includes('placementLv[r.w]'), true,
     'placement scored by sampled level');
   for (const f of ['data_extraction_rules.xml', 'backup_rules.xml']) {
@@ -671,7 +671,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'full-week badge persists once earned');
   eq(auth.includes('timedFetch') && auth.includes('pkceSlots'), true,
     'auth fetch timeout + per-purpose PKCE slots');
-  eq(auth.includes('raw2 !== raw'), true,
+  eq(auth.includes('ALWAYS merge in place'), true,
     'botSync merges into live state instead of reloading over actions');
   eq(pages.includes('tapGuard') && pages.includes("later: 'بلد نیستم'"), true,
     'double-tap lock + honest later labels');

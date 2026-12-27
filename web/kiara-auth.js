@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.5';
+  var APP_VERSION = '0.10.6';
   window.KIARA_VERSION = APP_VERSION;
 
   /* ── diagnostics (2026-12-27: «یه سیستم لاگ و بررسی هم برای خودت
@@ -827,11 +827,20 @@
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       var raw2 = null;
       try { raw2 = localStorage.getItem(STKEY); } catch (e) {}
-      if (raw2 && raw2 !== raw && window.KL && KL.applySyncPayload) {
+      if (window.KL && KL.applySyncPayload) {
+        /* ALWAYS merge in place when the live layer exists (2026-12-27:
+           wholesale write + reload looped on Mohammad's phone — diag
+           showed sync.bot ok learned=101 every few seconds while the
+           progress page stayed 0, because each reload re-ran cold-start
+           cloud pull over the merged blob and push kept failing 403). */
         KL.applySyncPayload(blobToPayload(r.state));
         if (KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
         if (KL.refresh) { try { KL.refresh(); } catch (e) {} }
         bumpTs();
+        var localLearned = null;
+        try { localLearned = KL._t.stats().learned; } catch (e) {}
+        diag('sync.local', localLearned === learned, 'applied',
+          {learned: learned, local: localLearned});
         return Sync.push().then(function () { return done(); });
       }
       try { localStorage.setItem(STKEY, merged); } catch (e) {}
@@ -1072,21 +1081,15 @@
               }
               return false;
             }
-            if (srv > loc + 3000 && sessionStorage.getItem(AKEY) !== String(srv)) {
-              // Live layer not ready yet: adopt cloud, stash the FULL
-              // local payload (not only when words exist) for union merge.
-              try {
-                sessionStorage.setItem(AKEY, String(srv));
-                var locRaw = localStorage.getItem(STKEY), locBlob = null;
-                try { locBlob = locRaw ? JSON.parse(locRaw) : null; } catch (e2) {}
-                if (locBlob)
-                  sessionStorage.setItem('kiara.mergeAfterPull',
-                    JSON.stringify(blobToPayload(locBlob)));
-                localStorage.setItem(STKEY, JSON.stringify(row.data));
-                bumpTs(srv);
-                location.reload();
-                return true;
-              } catch (e) { sessionStorage.removeItem(AKEY); }
+            /* NEVER adopt the cloud blob wholesale (2026-12-27): a stale
+               empty app_state row with a newer client_updated_at kept
+               overwriting the bot merge on every cold start while push
+               failed 403, so Mohammad's progress stayed 0 despite
+               sync.bot ok learned=101. Union-only; if the live layer is
+               not ready yet, skip — cold-start/resume pull again. */
+            if (srv > loc + 3000) {
+              diag('sync.cloud', false, 'adopt-skipped', {srv: srv, loc: loc});
+              return false;
             }
             if (loc > srv + 3000) return Sync.push();
             return false;
@@ -1806,7 +1809,7 @@
       if (prevResume) prevResume();
       /* chain, don't race: bot merge must union over the pulled cloud
          state, not over the pre-pull blob */
-      Sync.pull(false); ensureBotSync();
+      Sync.pull(false).then(function () { ensureBotSync(); });
       pushTheme();
     };
     if (!KL.adoptName) KL.adoptName = function (name) {
@@ -1826,7 +1829,7 @@
          tap or resume. Chained after pull so the merges don't race;
          if pull reloads to adopt cloud state, the next cold start
          runs this again. */
-      Sync.pull(false); ensureBotSync();
+      Sync.pull(false).then(function () { ensureBotSync(); });
       pullProfileRow(uid()).then(function (row) {
         if (row && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
       });

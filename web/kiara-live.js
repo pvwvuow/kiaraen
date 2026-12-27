@@ -2081,10 +2081,11 @@
         ST.awp[en] = mPos;
       if (!ST.w[en]) {
         /* synced manual word = manual-add on this device too: mn gate
-           until a real review, exactly like addManual (rp starts at 1) */
+           until a real review, exactly like addManual (rp starts at 1).
+           Dataset words are NEVER manual-gated (2026-12-27). */
         ST.w[en] = {b: 1, d: today() + 1, t: today(), l: ST.lvl, f: mFa || '',
-          e: 2.5, iv: 1, rp: 1, lp: 0, lr: today(), mn: 1};
-      } else if ((ST.w[en].rp || 0) < 2) {
+          e: 2.5, iv: 1, rp: 1, lp: 0, lr: today(), mn: IX[en] ? 0 : 1};
+      } else if (!IX[en] && (ST.w[en].rp || 0) < 2) {
         /* its word entry arrived via the words loop (maybe without mn
            from the bot): the gate still applies until a real review */
         ST.w[en].mn = 1;
