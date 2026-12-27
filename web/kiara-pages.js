@@ -1273,7 +1273,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.4';
+  var FALLBACK_VERSION = '0.10.5';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1379,7 +1379,7 @@
       setStatus('در حال بررسی آپدیت از گیت‌هاب…');
       notes.hidden = true; bar.hidden = true;
       if (window.KiaraNative && KiaraNative.checkUpdate) {
-        try { KiaraNative.checkUpdate(); return; } catch (e) {}
+        try { if (window.KDiag) KDiag('update.check', true, 'native'); KiaraNative.checkUpdate(); return; } catch (e) { if (window.KDiag) KDiag('update.check', false, 'native-error'); }
       }
       /* browser preview: same Releases API, install stays in-app only */
       fetch('https://api.github.com/repos/pvwvuow/kiaraen/releases?per_page=10',

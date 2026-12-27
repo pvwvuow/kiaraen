@@ -19,6 +19,72 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
+  var APP_VERSION = '0.10.5';
+  window.KIARA_VERSION = APP_VERSION;
+
+  /* ── diagnostics (2026-12-27: «یه سیستم لاگ و بررسی هم برای خودت
+     طراحی کن که من دیگه هیچی نگم» — ALL app parts) ──
+     Structured events (auth/sync/tts/update/quiz/collections/js
+     errors) queue locally and flush to the Worker /diag endpoint,
+     attributed server-side to the account. Counts/codes only — never
+     tokens, passwords, or word lists. Kiara reads diag_events in D1. */
+  var DKEY2 = 'kiara.diag.v1', diagT = 0, diagFlushing = false;
+  function diagQueue() {
+    try {
+      var q = JSON.parse(localStorage.getItem(DKEY2) || '[]');
+      return Array.isArray(q) ? q : [];
+    } catch (e) { return []; }
+  }
+  function diag(event, ok, code, detail) {
+    try {
+      var q = diagQueue();
+      q.push({event: event, ok: !!ok, code: code || (ok ? 'ok' : 'fail'),
+        detail: detail || null, ts: Date.now()});
+      if (q.length > 200) q = q.slice(q.length - 200);
+      localStorage.setItem(DKEY2, JSON.stringify(q));
+    } catch (e) {}
+    clearTimeout(diagT);
+    diagT = setTimeout(diagFlush, 2500);
+  }
+  window.KDiag = diag;
+  function diagFlush() {
+    if (diagFlushing) return;
+    var q = diagQueue();
+    if (!q.length) return;
+    diagFlushing = true;
+    var batch = q.slice(0, 50);
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+    var h = {'Content-Type': 'application/json'};
+    if (s && s.at) h['Authorization'] = 'Bearer ' + s.at;
+    var opt = {method: 'POST', headers: h, keepalive: true,
+      body: JSON.stringify({app_version: APP_VERSION, events: batch})};
+    var p;
+    try { p = fetch(BOT + '/diag', opt); }
+    catch (e) { diagFlushing = false; return; }
+    p.then(function (r) {
+      diagFlushing = false;
+      if (!r.ok) return;
+      try {
+        var cur = diagQueue().slice(batch.length);
+        localStorage.setItem(DKEY2, JSON.stringify(cur));
+      } catch (e) {}
+      if (diagQueue().length) { clearTimeout(diagT); diagT = setTimeout(diagFlush, 1000); }
+    }).catch(function () { diagFlushing = false; });
+  }
+  window.addEventListener('online', diagFlush);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) diagFlush();
+  });
+  window.addEventListener('error', function (e) {
+    diag('js.error', false, 'error', {msg: String(e.message || '').slice(0, 120),
+      line: e.lineno || 0, col: e.colno || 0});
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    diag('js.rejection', false, 'rejection',
+      {msg: String((e.reason && e.reason.message) || e.reason || '').slice(0, 120)});
+  });
+  setTimeout(diagFlush, 4000);
   var N = window.KiaraNative || null;
   var K = null; // window.KIARA (prototype export) — captured on wire()
   /* telegram-link cache is keyed by uid (declared here so setSess can
@@ -582,7 +648,7 @@
               tgLinkCache = {at: 0, row: null, uid: ''};
               tgStatus('');
               if (K) K.toast('تلگرامت به حسابت وصل شد ✅');
-              paintAccount(); botSync(true);
+              paintAccount(); diag('auth.telegram',true,'linked'); ensureBotSync();
               done(true);
             } else if (p.status === 'ok' && p.token_hash) {
               /* abandoned Telegram login must not silently switch the
@@ -596,9 +662,9 @@
                 body: JSON.stringify({type: 'magiclink', token_hash: p.token_hash})
               }).then(function (s) {
                 if (settled || gen !== tgGen) return;
-                saveAuth(s); tgStatus(''); afterAuth('in'); done(true);
+                saveAuth(s); tgStatus(''); diag('auth.telegram',true,'login'); afterAuth('in'); done(true);
               }).catch(function () {
-                tgStatus('ورود با تلگرام کامل نشد؛ دوباره تلاش کن.'); done(false);
+                diag('auth.telegram',false,'verify-fail'); tgStatus('ورود با تلگرام کامل نشد؛ دوباره تلاش کن.'); done(false);
               });
             } else if (p.status === 'conflict') {
               tgStatus('این تلگرام قبلاً به یه حساب دیگه وصله؛ اول از اونجا جداش کن.');
@@ -697,6 +763,8 @@
   function botSync(force, opts) {
     var manual = !!(opts && opts.manual);
     function fail(reason, linked) {
+      if (reason !== 'throttled' && reason !== 'logged-out')
+        diag('sync.bot', false, reason, {manual: manual, linked: !!linked});
       return {ok: false, linked: !!linked, learned: null, reason: reason};
     }
     if (recoveryPending()) return Promise.resolve(fail('recovery')); /* never sync prior account into recovered one */
@@ -739,6 +807,10 @@
       }
       function done(extra) {
         try { localStorage.setItem(BKEY, String(Date.now())); } catch (e) {}
+        diag('sync.bot', true, 'ok', {manual: manual, learned: learned,
+          words: Object.keys(plainObj(r.state.w)).length,
+          xp: r.state.xp || 0});
+        diagFlush();
         return Object.assign({ok: true, linked: true, learned: learned,
           reason: 'ok'}, extra || {});
       }
@@ -772,7 +844,32 @@
         try { sessionStorage.setItem('kiara.botsync.toast', botSyncMsg(res)); } catch (e) {}
       }
       return Sync.push().then(function () { location.reload(); return res; });
-    }).catch(function () { return fail('error'); }); // bot unreachable ≠ app broken; no throttle stamp, retry stays open
+    }).catch(function (e) {
+      diag('sync.bot', false, 'error', {manual: manual,
+        status: (e && e.status) || 0,
+        msg: String((e && e.message) || e || '').slice(0, 120),
+        online: navigator.onLine !== false});
+      return fail('error');
+    }); // bot unreachable ≠ app broken; no throttle stamp, retry stays open
+  }
+  /* Sync must not be one-shot: a single failed attempt after login
+     left Mohammad at learned=0 with no retry and no trace
+     (2026-12-27). Retry with backoff until a linked merge lands;
+     every attempt is diag-logged, success stops the loop. */
+  var botSyncRetryT = 0, botSyncAttempt = 0;
+  function ensureBotSync() {
+    if (!isLogged()) return;
+    clearTimeout(botSyncRetryT);
+    botSync(botSyncAttempt > 0).then(function (res) {
+      if (res && res.ok) { botSyncAttempt = 0; return; }
+      if (res && (res.reason === 'logged-out' || res.reason === 'recovery')) return;
+      var delays = [5000, 15000, 45000, 120000, 300000];
+      var d = delays[Math.min(botSyncAttempt, delays.length - 1)];
+      botSyncAttempt++;
+      diag('sync.retry', false, (res && res.reason) || 'fail',
+        {attempt: botSyncAttempt, ms: d});
+      botSyncRetryT = setTimeout(ensureBotSync, d);
+    });
   }
   function faNum(n) {
     return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
@@ -915,7 +1012,7 @@
           }));
         }
       }
-      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); return true; }).catch(function () { return false; });
+      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0}); return false; });
     });
   };
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
@@ -1316,7 +1413,7 @@
         if (row && window.KL && KL.adoptProfile) {
           try { KL.adoptProfile(row); } catch (e) {}
         }
-        botSync(true); // merge @kiaraENbot progress into this account
+        ensureBotSync(); // merge @kiaraENbot progress into this account
         done();
       });
     }).catch(done);
@@ -1709,7 +1806,7 @@
       if (prevResume) prevResume();
       /* chain, don't race: bot merge must union over the pulled cloud
          state, not over the pre-pull blob */
-      Sync.pull(false).then(function () { botSync(false); });
+      Sync.pull(false); ensureBotSync();
       pushTheme();
     };
     if (!KL.adoptName) KL.adoptName = function (name) {
@@ -1729,7 +1826,7 @@
          tap or resume. Chained after pull so the merges don't race;
          if pull reloads to adopt cloud state, the next cold start
          runs this again. */
-      Sync.pull(false).then(function () { botSync(false); });
+      Sync.pull(false); ensureBotSync();
       pullProfileRow(uid()).then(function (row) {
         if (row && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
       });

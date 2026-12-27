@@ -616,7 +616,7 @@ console.log("ok - bind-once + in-flight account-switch + session/telegram guards
     botApi: (path, body) => { apiCalls++; return apiImpl(path, body); },
     plainObj: x => (x && typeof x === "object" && !Array.isArray(x)) ? x : {},
     blobToPayload: b => ({ words: b.w || {} }),
-    bumpTs: () => {},
+    bumpTs: () => {}, diag: () => {}, diagFlush: () => {}, navigator: {onLine: true},
     Sync: { push: () => Promise.resolve(true) },
   };
   vm.createContext(ctx);
@@ -685,7 +685,7 @@ console.log("ok - bind-once + in-flight account-switch + session/telegram guards
 
   // 6) wiring: cold start + resume chain botSync after pull; the
   //    settings telegram row reports the manual result.
-  const chained = src.split("Sync.pull(false).then(function () { botSync(false); })").length - 1;
+  const chained = src.split("Sync.pull(false); ensureBotSync();").length - 1;
   if (chained < 2) fail("cold-start/resume botSync chain missing");
   if (!src.includes("botSync(true, {manual: true})") ||
       !src.includes("K.toast(botSyncMsg(res))"))

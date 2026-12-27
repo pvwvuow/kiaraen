@@ -801,6 +801,7 @@
     function attempt() {
       if (seq !== saySeq) return; /* a newer tap / stopSay superseded us */
       if (i >= urls.length) {
+        if (window.KDiag) KDiag('tts', false, 'all-hosts-failed', {count: t.length});
         K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن');
         return;
       }
@@ -819,6 +820,7 @@
     attempt();
   }
   KL.sayFailed = function (t) {
+    if (window.KDiag) KDiag('tts', false, 'native-failed', {count: String(t||'').length});
     t = String(t || '').trim();
     if (t) sayOnline(t, RATES[ST.set.rate] || 0.95);
   };
@@ -1106,6 +1108,7 @@
     }, 60);
     if (pays) {
       ST.quizzes++;
+      if (window.KDiag) KDiag('quiz.finish', true, 'ok', {score: okN, total: total, passed: okN >= 7});
       if (total >= 10 && okN === total) ST.perfect++;
       var h = new Date().getHours();
       if (h >= 22 || h < 4) ST.night++;
@@ -1685,6 +1688,7 @@
         beforeMy.forEach(function (n) { if (nowMy.indexOf(n) < 0) ST.del.my[n] = ts; });
         nowMy.forEach(function (n) { if (beforeMy.indexOf(n) < 0) ST.myt[n] = ts; });
         ST.my = nowMy; dirty();
+        if (window.KDiag) KDiag('collections.change', true, 'ok', {collections: nowMy.length});
       }, 0);
     }
     else if (hit('#scr-remind')) { setTimeout(readRem, 0); }
