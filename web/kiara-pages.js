@@ -104,7 +104,7 @@
       '<div class="kp-flash-meta"><span class="kp-pill" data-pill>' + clay(o.pillIcon) +
         '<span data-pill-t></span></span></div>' +
       '<div data-main>' +
-        '<div class="kp-stack"><div class="kp-flash" data-card tabindex="0" role="button" aria-pressed="false" aria-label="نمایش معنی واژه">' +
+        '<div class="kp-stack"><div class="kp-undercard" data-under aria-hidden="true"><span data-under-label></span><b data-under-word></b></div><div class="kp-flash" data-card tabindex="0" role="button" aria-pressed="false" aria-label="نمایش معنی واژه">' +
           '<span class="kp-pill lvl" data-lvl style="display:none"></span>' +
           (o.bookmark ? '<button class="kp-bm" data-bm aria-label="ذخیره">' +
             clay('bookmark') + '</button>' : '') +
@@ -128,7 +128,7 @@
             '<button class="kp-navbtn" data-next aria-label="واژه بعدی">بعدی ' +
               '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="m15 5-7 7 7 7"/></svg></button>' +
           '</div>' +
-          '<div class="kp-slidehint">کارت را بکش: راست = قبلی، چپ = بعدی</div>' : '') +
+          '<div class="kp-slidehint">کارت را بکش: راست = بعدی، چپ = قبلی</div>' : '') +
         '<div class="kp-btnrow">' +
           '<button class="kp-btn" data-ok>' + clay(o.okIcon) + esc(o.ok) + '</button>' +
           '<button class="kp-btn alt" data-later>' + clay(o.laterIcon) + esc(o.later) +
@@ -157,17 +157,17 @@
     }
     function goPrev() {
       if (window.KIARA && KIARA.learnPrev && KIARA.learnPrev()) {
-        slideAnim(1); if (el._sync) el._sync();
+        slideAnim(-1); if (el._sync) el._sync();
       }
     }
     function goNext() {
       /* browsing forward over already-graded cards never re-grades;
          at the frontier «بعدی» is the «بلدم» advance */
       if (window.KIARA && KIARA.learnNextBrowse && KIARA.learnNextBrowse()) {
-        slideAnim(-1); if (el._sync) el._sync(); return;
+        slideAnim(1); if (el._sync) el._sync(); return;
       }
       clickEl(document.getElementById(o.okId));
-      slideAnim(-1);
+      slideAnim(1);
     }
     cardEl.addEventListener('click', function () {
       if (suppressFlip) { suppressFlip = false; return; }
@@ -177,13 +177,28 @@
       if (e.target !== this) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault(); clickEl(document.getElementById(o.cardId));
-      } else if (o.nav && e.key === 'ArrowRight') { e.preventDefault(); goPrev(); }
-      else if (o.nav && e.key === 'ArrowLeft') { e.preventDefault(); goNext(); }
+      } else if (o.nav && e.key === 'ArrowRight') { e.preventDefault(); goNext(); }
+      else if (o.nav && e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
     });
     if (o.nav) {
       /* slide/swipe: drag follows the finger, release past the
-         threshold changes card (right = previous, left = next in RTL) */
+         threshold changes card (right = next, left = previous (Mohammad 2026-12-27)) */
       var dragX = null, dragY = null, dragDx = 0;
+      var under = $('[data-under]', el);
+      function peek(dx) {
+        if (!under) return;
+        var ns = (window.KIARA && KIARA.learnNavState) ? KIARA.learnNavState() : null;
+        var next = dx > 0;
+        var ok = ns && !ns.done && (next ? ns.index < ns.total : ns.index > 0);
+        var prog = Math.min(1, Math.abs(dx) / 140);
+        under.style.opacity = ok ? String(.25 + prog * .75) : '0';
+        under.style.transform = 'scale(' + (.94 + prog * .06) + ')';
+        var lab = $('[data-under-label]', under);
+        if (lab) lab.textContent = ok ? (next ? 'کارت بعدی' : 'کارت قبلی') : '';
+        var uw = $('[data-under-word]', under);
+        if (uw) uw.textContent = ok ? (next ? (ns.nextWord || '') : (ns.prevWord || '')) : '';
+      }
+      function peekOff() { if (under) { under.style.opacity = '0'; } }
       cardEl.addEventListener('pointerdown', function (e) {
         if (e.target.closest('button')) return;
         dragX = e.clientX; dragY = e.clientY; dragDx = 0;
@@ -196,6 +211,7 @@
           cardEl.style.transform = 'translateX(' + dragDx + 'px) rotate(' +
             (dragDx / 28) + 'deg)';
           cardEl.style.transition = 'none';
+          peek(dragDx);
         }
       });
       function endDrag() {
@@ -203,10 +219,11 @@
         var dx = dragDx; dragX = null; dragDx = 0;
         cardEl.style.transition = 'transform .22s ease';
         cardEl.style.transform = '';
+        peekOff();
         setTimeout(function () { cardEl.style.transition = ''; }, 240);
         if (Math.abs(dx) >= 55) {
           suppressFlip = true;
-          if (dx > 0) goPrev(); else goNext();
+          if (dx > 0) goNext(); else goPrev();
         }
       }
       cardEl.addEventListener('pointerup', endDrag);
@@ -581,7 +598,17 @@
         '<button class="kp-chip" data-chip="2">' + clay('cards') + 'فلش‌کارت</button>' +
       '</div>' +
       '<div class="kp-sec"><h2>واژه‌های مجموعه</h2><span class="kp-pill" data-count></span></div>' +
+      '<div class="kp-topic-tools"><div class="kp-search kp-topic-search">' + clay('search') +
+        '<input data-topic-q type="search" placeholder="جست‌وجو در این مجموعه…" aria-label="جست‌وجو در واژه‌های مجموعه"></div>' +
+        '<div class="kp-topic-filters" role="group" aria-label="فیلتر سطح">' +
+        ['همه','A','B','C'].map(function (f) {
+          return '<button data-topic-filter="' + f + '"' + (f === 'همه' ? ' class="on"' : '') + '>' + f + '</button>';
+        }).join('') + '</div>' +
+        '<div class="kp-topic-range" data-topic-range></div></div>' +
       '<div data-list></div>' +
+      '<div class="kp-empty" data-topic-empty style="display:none">واژه‌ای با این جست‌وجو نیست</div>' +
+      '<div class="kp-pager"><button data-topic-prev>قبلی</button>' +
+        '<span data-topic-page></span><button data-topic-next>بعدی</button></div>' +
       '<div class="kp-sticky"><div class="kp-btnrow">' +
         '<button class="kp-btn" data-start>' + clay('play') + 'شروع یادگیری</button>' +
         '<button class="kp-btn alt" data-quiz>' + clay('target') + 'آزمون مجموعه</button>' +
@@ -593,6 +620,55 @@
        0 بلندخوانی = read the first words aloud, 1 تمرین تلفظ = say one
        word at a time to repeat, 2 فلش‌کارت = start the collection */
     var pronIdx = 0;
+    /* long collections: search + level filter + 30/page instead of an
+       endless scroll; every word stays reachable, none truncated away */
+    var tQ = '', tFilter = 'همه', tPage = 0, tTitleSeen = null, PAGE = 30;
+    function normFa(x) {
+      return String(x || '').toLowerCase().replace(/[يى]/g, 'ی')
+        .replace(/ك/g, 'ک').replace(/\u200c/g, ' ').trim();
+    }
+    function applyTopicList() {
+      var rows = $$('#t-list .trowi');
+      var matched = rows.filter(function (row) {
+        var chip = txt($('.tbchip', row));
+        if (tFilter !== 'همه' && chip && chip !== tFilter) return false;
+        if (tFilter !== 'همه' && !chip) return false;
+        if (!tQ) return true;
+        return normFa(txt(row)).indexOf(normFa(tQ)) >= 0;
+      });
+      var pages = Math.max(1, Math.ceil(matched.length / PAGE));
+      if (tPage >= pages) tPage = pages - 1;
+      if (tPage < 0) tPage = 0;
+      var from = tPage * PAGE, to = Math.min(matched.length, from + PAGE);
+      rows.forEach(function (row) { row.style.display = 'none'; });
+      matched.slice(from, to).forEach(function (row) { row.style.display = ''; });
+      $$('#t-list .tband').forEach(function (b) { b.style.display = 'none'; });
+      setText(el, '[data-topic-range]', matched.length ?
+        'نمایش ' + fa(from + 1) + ' تا ' + fa(to) + ' از ' + fa(matched.length) + ' واژه' :
+        '۰ واژه');
+      setText(el, '[data-topic-page]',
+        'صفحه ' + fa(tPage + 1) + ' از ' + fa(pages));
+      $('[data-topic-prev]', el).disabled = tPage <= 0;
+      $('[data-topic-next]', el).disabled = tPage >= pages - 1;
+      $('[data-topic-empty]', el).style.display = matched.length ? 'none' : '';
+      $$('[data-topic-filter]', el).forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-topic-filter') === tFilter);
+      });
+    }
+    $('[data-topic-q]', el).addEventListener('input', function () {
+      tQ = this.value; tPage = 0; applyTopicList();
+    });
+    $$('[data-topic-filter]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        tFilter = b.getAttribute('data-topic-filter'); tPage = 0; applyTopicList();
+      });
+    });
+    $('[data-topic-prev]', el).addEventListener('click', function () {
+      if (tPage > 0) { tPage--; applyTopicList(); }
+    });
+    $('[data-topic-next]', el).addEventListener('click', function () {
+      tPage++; applyTopicList();
+    });
     function topicWords() {
       return $$('#t-list .tw b').map(function (n) { return txt(n); })
         .filter(Boolean);
@@ -633,6 +709,10 @@
     });
     el._sync = function () {
       var title = txt(document.getElementById('t-title'));
+      if (title !== tTitleSeen) {
+        tTitleSeen = title; tQ = ''; tFilter = 'همه'; tPage = 0;
+        var qi = $('[data-topic-q]', el); if (qi) qi.value = '';
+      }
       setText(el, '.kp-title h1', title);
       setText(el, '[data-t]', txt(document.getElementById('t-title2')) || title);
       setText(el, '[data-desc]', txt(document.getElementById('t-desc')));
@@ -665,6 +745,7 @@
           bmBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
       });
+      applyTopicList();
     };
   }
 
@@ -1191,7 +1272,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.2';
+  var FALLBACK_VERSION = '0.10.3';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
