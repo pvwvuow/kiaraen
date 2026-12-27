@@ -379,7 +379,7 @@ fun WordsScreen(
             }
 
             // ── CEFR path ──
-            StageSection("واژه‌ها برای سطح تو")
+            StageSection("🪜 درس‌به‌درس")
             val learned = stats?.totalLearned ?: 0
             val current = currentCefr(learned)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,13 +387,13 @@ fun WordsScreen(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
-                        "از اولین کلمه تا بیان حرفه‌ای",
+                        "جلدها و یونیت‌های کتاب، مثل ربات",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = Ink,
                     )
                     Text(
-                        "سطح فعلی تو: $current",
+                        "جلد فعلی تو: ${(learned / 600 + 1).coerceIn(1, 6)}",
                         fontSize = 12.sp,
                         color = Muted,
                     )
@@ -457,7 +457,7 @@ fun WordsScreen(
                             }
                             Spacer(Modifier.height(7.dp))
                             Text(
-                                tier.title.substringAfter("·", tier.title).trim(),
+                                tier.title.substringBefore("·", tier.title).trim(),
                                 fontSize = 10.5.sp,
                                 fontWeight = if (isCurrent) FontWeight.Black else FontWeight.SemiBold,
                                 color = if (isCurrent) GoldDark else Muted,

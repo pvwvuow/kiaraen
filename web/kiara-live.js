@@ -502,8 +502,7 @@
   function unitLabel(book, unit) { return bookLabel(book) + ' · یونیت ' + fa(unit); }
   // prototype card format: [word, meaning, phonetic slot, example slot, level]
   function card(e) {
-    var x = IX[e.lemma], sub = unitLabel(e.book, e.unit);
-    if (x && x.cefr && x.cefr.catTitle) sub += ' · ' + x.cefr.catTitle + ' (' + x.cefr.lv + ')';
+    var x = IX[e.lemma], sub = unitLabel(e.book, e.unit); /* bot label only */
     return [e.lemma, e.fa, [POS[e.pos] || e.pos || '', BOOK_CEFR[e.book]].filter(Boolean).join(' · '),
       sub, BOOK_CEFR[e.book]];
   }
@@ -531,6 +530,59 @@
     if (u && u.p === 1) return '✅⭐';
     if (u && u.p === 0) return '❌';
     return '📝';
+  }
+  /* Bot-identical structure (Mohammad 2026-12-27: «جفتشون یه شکل باشه»):
+     درس‌به‌درس → جلد ۱..۶ → یونیت ۱..۳۰, same labels, same marks
+     (volumeMark/unitLabel mirror bot index.js), same order. */
+  function volumeMark(book) {
+    var words = [], seen = 0;
+    for (var u = 1; u <= 30; u++) unitEntries(book, u).forEach(function (e) {
+      words.push(e); if (ST.w[e.lemma]) seen++;
+    });
+    if (seen !== words.length) return '';
+    var tests = [];
+    for (var n = 1; n <= 30; n++) {
+      var r = ST.u[lessonId(book, n)]; tests.push(r ? r.p === 1 : null);
+    }
+    if (words.some(function (e) { return !!ST.m[e.lemma]; }) ||
+        tests.some(function (t) { return t === false; })) return '❌';
+    return tests.every(Boolean) ? '✅⭐' : '📝';
+  }
+  function bookList() {
+    return BOOKS.map(function (book) {
+      var done = 0, total = 0;
+      for (var u = 1; u <= 30; u++) unitEntries(book, u).forEach(function (e) {
+        total++; if (ST.w[e.lemma]) done++;
+      });
+      var mk = volumeMark(book);
+      return {book: book, label: (mk ? mk + ' ' : '') + bookLabel(book),
+        mark: mk, done: done, total: total};
+    });
+  }
+  function unitList(book) {
+    var out = [];
+    for (var n = 1; n <= 30; n++) {
+      var ws = unitEntries(book, n);
+      var done = ws.filter(function (e) { return !!ST.w[e.lemma]; }).length;
+      var mk = unitMark(book, n);
+      out.push({book: book, unit: n, lesson: lessonId(book, n), mark: mk,
+        done: done, total: ws.length,
+        label: (mk ? mk + ' ' : (done ? '▶️ ' : '')) + 'یونیت ' + fa(n)});
+    }
+    return out;
+  }
+  /* هفت روز اخیر, bot weekChart parity: rolling last 7 days ending
+     today, count = words first learned that day (d.l, backfilled from
+     bot learned_log), ✓ when only activity (d.a) exists. */
+  function week7() {
+    var t = today(), names = ['1شنبه','2شنبه','3شنبه','4شنبه','5شنبه','جمعه','شنبه'];
+    var out = [];
+    for (var i = 6; i >= 0; i--) {
+      var d = t - i, x = dayGet(d) || {}, wd = new Date(d * 86400000).getUTCDay();
+      out.push({day: d, n: x.l || 0, active: (x.a || 0) > 0 || (x.r || 0) + (x.q || 0) > 0,
+        today: i === 0, label: i === 0 ? 'امروز' : names[wd]});
+    }
+    return out;
   }
   function currentPos() {
     /* Position is the first unit not yet PASSED. A passed unit that later
@@ -898,7 +950,8 @@
     box.innerHTML = '';
     for (var i = 0; i < n; i++) box.appendChild(document.createElement('i'));
   }
-  function startLearn(src) {
+  var pendingUnit = null;
+  function startLearn(src, posOverride) {
     var arr = [], title = '', unit = null;
     if (src === 'topic') {
       var tp = K.topic() || {}, fresh = [], seen = [];
@@ -910,7 +963,7 @@
          a CEFR level screen only changes the supplementary browsing level,
          never the lesson sequence (that is the sync contract) */
       if (src === 'level') { var L = K.level(); if (L && LV.indexOf(L.code) >= 0) ST.lvl = L.code; }
-      var pos = currentPos(), ws = unitEntries(pos.book, pos.unit);
+      var pos = posOverride || currentPos(), ws = unitEntries(pos.book, pos.unit);
       var all = ws.map(card);
       var unread = all.filter(function (c) { return !ST.w[c[0]]; });
       /* resume at the unread words; a fully-read unit (📝/❌) re-reads whole,
@@ -1725,7 +1778,10 @@
       return undefined;
     }
     if (push === false) return undefined;
-    if (scr === 'learn') return startLearn(from === 'topic' ? 'topic' : from === 'level' ? 'level' : 'main') ? undefined : false;
+    if (scr === 'learn') {
+      var pu = pendingUnit; pendingUnit = null;
+      return startLearn(pu ? 'unit' : from === 'topic' ? 'topic' : from === 'level' ? 'level' : 'main', pu) ? undefined : false;
+    }
     if (scr === 'review') return startReview() ? undefined : false;
     return undefined;
   };
@@ -2329,7 +2385,12 @@
     qkind: function () { return qkind; }, streak: streak, today: today,
     pops: function () { return pops; }, pop: pop, sayUrls: sayUrls,
     smartHour: smartHour, effectiveRem: effectiveRem, recordActivity: recordActivity, goalMet: goalMet,
-    levelDone: levelDone};
+    levelDone: levelDone, bookList: bookList, unitList: unitList,
+    volumeMark: volumeMark, week7: week7,
+    startUnit: function (book, unit) {
+      if (!(book >= 1 && book <= 6 && unit >= 1 && unit <= 30)) return false;
+      pendingUnit = {book: book, unit: unit}; return true;
+    }};
   safe(function () {
     var stash = null;
     try { stash = sessionStorage.getItem('kiara.mergeAfterPull'); } catch (e) {}

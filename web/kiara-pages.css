@@ -1023,3 +1023,7 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
 #scr-level .kp .lvchip i{font-style:normal;font-size:11.5px;font-weight:800;
   background:var(--kp-soft);border-radius:999px;padding:3px 10px}
 #scr-level .kp .lvchip:active{transform:scale(.97)!important}
+
+.kp-books{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kp-book{background:var(--kp-card);border:1px solid var(--kp-line);border-radius:18px;padding:15px 10px;font:inherit;font-weight:800;color:inherit;cursor:pointer}
+.kp-week-n{font-size:13px;font-weight:900}

@@ -423,10 +423,16 @@
     var el = overlay('words'); if (!el) return;
     var discover = (window.KIARA && KIARA.DISCOVER) || [];
     el.innerHTML =
-      top('واژه‌ها', 'مجموعه‌ها و سطح‌های یادگیری', 'book', false) +
+      top('واژه‌ها', 'درس‌به‌درس و مجموعه‌ها', 'book', false) +
       '<div class="kp-search"><button class="kp-search-go" data-search-go ' +
         'aria-label="جست‌وجو">' + clay('search') + '</button>' +
         '<span data-search></span></div>' +
+      /* درس‌به‌درس: IDENTICAL to bot — جلد ۱..۶ → یونیت ۱..۳۰ → لغت‌ها,
+         same labels/marks/order (Mohammad 2026-12-27). No CEFR levels
+         in the lesson path; levels are supplementary browsing only. */
+      '<div class="kp-sec"><h2>🪜 درس‌به‌درس</h2>' +
+        '<span class="kp-pill" data-book-prog></span></div>' +
+      '<div data-lessons></div>' +
       '<div class="kp-sec"><h2>مجموعه‌های من</h2><a data-all role="button" tabindex="0">نمایش همه ‹</a></div>' +
       '<div class="kp-shelf" data-shelf></div>' +
       '<div class="kp-sec"><h2>کشف مجموعه‌ها</h2><a data-all2 role="button" tabindex="0">نمایش همه ‹</a></div>' +
@@ -443,12 +449,7 @@
       '<button class="kp-hero kp-saved" data-saved>' + clay('bookmark', 'big') +
         '<span><b>واژه‌های ذخیره‌شده</b><span data-saved-n></span></span>' + CHEV +
       '</button>' +
-      '<div class="kp-sec"><h2>واژه‌ها برای سطح تو</h2>' +
-        '<span class="kp-pill" data-lvl-pill></span></div>' +
-      '<div class="kp-levels" data-levels></div>' +
-      '<button class="kp-row kp-guide" data-guide><span class="ic">' + clay('help') +
-        '</span><span class="meta"><b>سطحت رو نمی‌دونی؟</b>' +
-        '<span>راهنمای انتخاب سطح</span></span>' + CHEV + '</button>';
+      '';
     var input = $('#scr-words .vinput');
     if (input) {
       /* Enter searches words (and «word = معنی» adds one); typing only
@@ -503,20 +504,83 @@
     $('[data-saved]', el).addEventListener('click', function () {
       clickEl(document.getElementById('w-saved'));
     });
+    /* درس‌به‌درس drill-down, bot order/labels exactly */
+    var lessonView = {book: 0, unit: 0};
+    function renderLessons() {
+      var box = $('[data-lessons]', el); if (!box || !window.KL || !KL._t.bookList) return;
+      var books = KL._t.bookList();
+      var done = books.reduce(function (a, b) { return a + b.done; }, 0);
+      var total = books.reduce(function (a, b) { return a + b.total; }, 0);
+      setText(el, '[data-book-prog]', 'پیشرفت کتاب ' + fa(done) + '/' + fa(total));
+      if (!lessonView.book) {
+        box.innerHTML = '<div class="kp-books">' + books.map(function (b) {
+          return '<button class="kp-book" data-book="' + b.book + '">' +
+            esc(b.label) + '</button>';
+        }).join('') + '</div>';
+      } else if (!lessonView.unit) {
+        var units = KL._t.unitList(lessonView.book);
+        var bd = units.reduce(function (a, u) { return a + u.done; }, 0);
+        var bt = units.reduce(function (a, u) { return a + u.total; }, 0);
+        box.innerHTML =
+          '<div class="kp-sec"><h2>جلد ' + fa(lessonView.book) + '</h2>' +
+          '<span class="kp-pill">پیشرفت ' + fa(bd) + '/' + fa(bt) + '</span></div>' +
+          '<div class="kp-books">' + units.map(function (u) {
+            return '<button class="kp-book" data-unit="' + u.unit + '">' +
+              esc(u.label) + '</button>';
+          }).join('') + '</div>' +
+          '<button class="kp-row" data-lessons-back><span class="meta"><b>⬅️ برگشت</b></span></button>';
+      } else {
+        var entries = KL._t.unitEntries(lessonView.book, lessonView.unit);
+        var st = KL._t.state();
+        var read = entries.filter(function (e) { return !!st.w[e.lemma]; }).length;
+        var mark = KL._t.unitMark(lessonView.book, lessonView.unit);
+        box.innerHTML =
+          '<div class="kp-sec"><h2>جلد ' + fa(lessonView.book) +
+          ' · یونیت ' + fa(lessonView.unit) + (mark ? ' ' + mark : '') + '</h2>' +
+          '<span class="kp-pill">' + fa(read) + '/' + fa(entries.length) + ' لغت</span></div>' +
+          entries.map(function (e) {
+            return '<div class="kp-row"><span class="meta"><b dir="ltr">' +
+              esc(e.lemma) + (st.w[e.lemma] ? ' ✅' : '') +
+              (st.m[e.lemma] ? ' 🩹' : '') + (st.bm[e.lemma] ? ' 🔖' : '') +
+              '</b><span>' + esc(e.fa) + '</span></span></div>';
+          }).join('') +
+          '<div class="kp-btnrow" style="margin-top:14px">' +
+          '<button class="kp-btn" data-unit-start>' + clay('play') +
+          (read === entries.length ? '📖 لغت‌به‌لغت' : 'شروع خواندن') + '</button>' +
+          (read === entries.length
+            ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
+              '🎯 آزمون یونیت</button>' : '') +
+          '</div>' +
+          '<button class="kp-row" data-lessons-back><span class="meta"><b>⬅️ برگشت</b></span></button>';
+      }
+      $$('[data-book]', box).forEach(function (b) {
+        b.addEventListener('click', function () {
+          lessonView = {book: +b.getAttribute('data-book'), unit: 0}; renderLessons();
+        });
+      });
+      $$('[data-unit]', box).forEach(function (b) {
+        b.addEventListener('click', function () {
+          lessonView.unit = +b.getAttribute('data-unit'); renderLessons();
+        });
+      });
+      var bk = $('[data-lessons-back]', box);
+      if (bk) bk.addEventListener('click', function () {
+        if (lessonView.unit) lessonView.unit = 0; else lessonView.book = 0;
+        renderLessons();
+      });
+      var stBtn = $('[data-unit-start]', box);
+      if (stBtn) stBtn.addEventListener('click', function () {
+        if (KL._t.startUnit(lessonView.book, lessonView.unit)) go('learn');
+      });
+      var ttBtn = $('[data-unit-test]', box);
+      if (ttBtn) ttBtn.addEventListener('click', function () {
+        /* unit test = read session then immediate 10Q (same tick rules) */
+        if (KL._t.startUnit(lessonView.book, lessonView.unit)) go('learn');
+      });
+    }
+    el._renderLessons = renderLessons;
     $('[data-guide]', el).addEventListener('click', function () {
       clickEl($('#scr-words .vguide'));
-    });
-    var levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-    var lvNames = {A1: 'پایه', A2: 'پایه', B1: 'میانی', B2: 'میانی', C1: 'پیشرفته', C2: 'پیشرفته'};
-    $('[data-levels]', el).innerHTML = levels.map(function (lv) {
-      return '<button class="kp-level" data-lv="' + lv + '">' + clay('book') +
-        '<b>' + lv + '</b><span>' + lvNames[lv] + '</span></button>';
-    }).join('');
-    $$('[data-lv]', el).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var code = b.getAttribute('data-lv');
-        if (window.KIARA && KIARA.openLevel) KIARA.openLevel(code);
-      });
     });
     el._sync = function () {
       var my = [];
@@ -539,14 +603,15 @@
         if (vin2 && vin2.value.trim())
           vin2.dispatchEvent(new Event('input', {bubbles: true}));
       }
+      if (el._renderLessons) {
+        var lk = '';
+        try { lk = KL._t.bookList().map(function (b) { return b.done + b.mark; }).join('|'); } catch (e) {}
+        if (el.getAttribute('data-lessons-key') !== lk) {
+          el.setAttribute('data-lessons-key', lk); el._renderLessons();
+        }
+      }
       var saved = $('#w-saved span');
       setText(el, '[data-saved-n]', txt(saved) || '۰ واژه');
-      var cur = '';
-      try { cur = KL._t.state().lvl || ''; } catch (e) {}
-      setText(el, '[data-lvl-pill]', cur ? 'سطح فعلی: ' + cur : '');
-      $$('[data-lv]', el).forEach(function (b) {
-        b.classList.toggle('cur', b.getAttribute('data-lv') === cur);
-      });
     };
   }
 
@@ -835,7 +900,7 @@
         '<div class="kp-stat">' + clay('flame') + '<b data-streak>۰</b><span>روز پیوسته</span></div>' +
         '<div class="kp-stat">' + clay('clock') + '<b data-mins>۰</b><span>دقیقه تمرین امروز</span></div>' +
       '</div>' +
-      '<div class="kp-sec"><h2>فعالیت این هفته</h2><span class="kp-pill" data-week-pct></span></div>' +
+      '<div class="kp-sec"><h2>هفت روز اخیر</h2><span class="kp-pill" data-week-pct></span></div>' +
       '<section class="kp-card kp-week"><div class="kp-bars" data-bars></div></section>' +
       '<div class="kp-sec"><h2>تسلط واژه‌ها</h2></div>' +
       '<section class="kp-card kp-master"><span class="kp-pill">' + clay('target') +
@@ -865,24 +930,19 @@
         var today = KL._t.today();
         var x = st.d[String(today)] || {l: 0, r: 0};
         setText(el, '[data-mins]', fa(Math.round((x.s || 0) / 60))); /* real tracked seconds, not words/2 */
-        /* week bars from real day records (Sat-first Persian week) */
-        var dow = (new Date().getDay() + 1) % 7; /* 0=Sat */
-        var labels = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
-        var vals = [], max = 1, doneDays = 0;
-        for (var i = 0; i < 7; i++) {
-          var rec = st.d[String(today - (dow - i))] || {l: 0, r: 0, q: 0};
-          var v = (rec.l || 0) + (rec.r || 0) + (rec.q || 0);
-          vals.push(v); if (v > max) max = v;
-          /* past days keep their recorded verdict; changing today's goal
-             must not rewrite the week */
-          if (KL._t.goalMet ? KL._t.goalMet(today - (dow - i)) : v >= (st.goal || 10)) doneDays++;
-        }
-        $('[data-bars]', el).innerHTML = vals.map(function (v, i) {
-          return '<div class="kp-col' + (i === dow ? ' today' : '') + '">' +
-            '<i style="height:' + Math.max(9, v / max * 78) + 'px"></i>' +
-            '<span>' + labels[i] + '</span></div>';
+        /* هفت روز اخیر — bot weekChart parity: rolling 7 days, count =
+           words first learned that day (d.l incl. bot learned_log
+           backfill), ✓ activity-only, numbers visible like the bot */
+        var w7 = KL._t.week7 ? KL._t.week7() : [];
+        var max7 = Math.max.apply(null, w7.map(function (c) { return c.n; }).concat([1]));
+        $('[data-bars]', el).innerHTML = w7.map(function (c) {
+          return '<div class="kp-col' + (c.today ? ' today' : '') + '">' +
+            '<b class="kp-week-n">' + (c.n > 0 ? fa(c.n) : c.active ? '✓' : '۰') + '</b>' +
+            '<i style="height:' + Math.max(9, c.n / max7 * 62) + 'px"></i>' +
+            '<span>' + esc(c.label) + '</span></div>';
         }).join('');
-        setText(el, '[data-week-pct]', fa(doneDays) + ' از ۷ روز کامل');
+        var tot7 = w7.reduce(function (a, c) { return a + c.n; }, 0);
+        setText(el, '[data-week-pct]', fa(tot7) + ' لغت تازه');
         var tot = Math.max(1, stats.learned || 0);
         var mast = Math.round((stats.mastered || 0) / tot * 100);
         setText(el, '[data-master-pct]', fa(mast) + '٪ تسلط');
@@ -1273,7 +1333,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.7';
+  var FALLBACK_VERSION = '0.10.8';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();

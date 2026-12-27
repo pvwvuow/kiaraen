@@ -257,7 +257,7 @@ private fun LevelDetail(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             when {
-                                levelId.startsWith("book") -> "جلد ${levelId.removePrefix("book")}"
+                                levelId.startsWith("book") -> "جلد ${faNum(levelId.removePrefix("book").toIntOrNull() ?: 0)}"
                                 levelId == "extra" -> "واژه‌های اضافه"
                                 else -> "پکیج واژگان $levelId"
                             },
@@ -268,7 +268,7 @@ private fun LevelDetail(
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            "واژه‌های اصلی این سطح برای مکالمهٔ روزمره و حرفه‌ای.",
+                            "یونیت‌های این جلد، به همان ترتیب ربات.",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = OnGold.copy(alpha = 0.72f),
@@ -314,7 +314,7 @@ private fun LevelDetail(
                             modifier = Modifier.weight(1f),
                         )
                         BigAction(
-                            text = "آزمون سطح",
+                            text = "🎯 آزمون یونیت",
                             onClick = { onOpenQuiz("level:$levelId") },
                             icon = R.drawable.clay_quiz,
                             filled = false,
@@ -323,8 +323,8 @@ private fun LevelDetail(
                     }
                 }
                 StageSection(
-                    "دسته‌بندی واژه‌ها",
-                    actionText = "${faNum(cats.size)} دسته",
+                    "یونیت‌ها",
+                    actionText = "${faNum(cats.size)} یونیت",
                 )
             }
 
