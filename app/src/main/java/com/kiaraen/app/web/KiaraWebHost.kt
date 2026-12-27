@@ -415,6 +415,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     /** Called by the page (window.KiaraNative) on a background thread. */
     inner class Bridge {
         private val app: Context get() = activity.applicationContext
+        private val updateInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /** False = not queued; the page falls back to streamed audio. */
         @JavascriptInterface
@@ -617,8 +618,19 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
         @JavascriptInterface
         fun downloadAndInstallUpdate(apkUrl: String?, apkName: String?, apkSize: Double) {
+            // Double-tap guard: two concurrent downloads into the same
+            // .part/dest corrupt each other. One at a time, ever.
+            if (!updateInFlight.compareAndSet(false, true)) {
+                emitUpdateEvent(
+                    "onInstall",
+                    org.json.JSONObject().put("ok", false)
+                        .put("message", "دانلود آپدیت در حال انجامه؛ صبر کن"),
+                )
+                return
+            }
             val name = apkName.orEmpty().substringAfterLast('/')
             if (!AppUpdater.isAllowedApkUrl(apkUrl) || !name.endsWith(".apk", true)) {
+                updateInFlight.set(false)
                 emitUpdateEvent(
                     "onInstall",
                     org.json.JSONObject().put("ok", false)
@@ -683,6 +695,8 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     org.json.JSONObject().put("ok", false)
                         .put("message", "آپدیت نشد؛ دوباره تلاش کن یا فایل را دستی بگیر"),
                 )
+              } finally {
+                updateInFlight.set(false)
               }
             }
         }

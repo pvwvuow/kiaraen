@@ -19,7 +19,11 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.7';
+  var APP_VERSION = '0.10.9';
+  try {
+    if (window.KiaraNative && KiaraNative.appVersion)
+      APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
+  } catch (e) {}
   window.KIARA_VERSION = APP_VERSION;
 
   /* ── diagnostics (2026-12-27: «یه سیستم لاگ و بررسی هم برای خودت
@@ -57,7 +61,9 @@
       String(dj.journal || '').split('\n').forEach(function (line) {
         var step = line.trim().split(' ').slice(1).join(' ');
         if (step) diag('update.step', step.indexOf('fail') < 0, step.slice(0, 64),
-          {stage: step.slice(0, 64), versionCode: 21});
+          {stage: step.slice(0, 64), versionCode:
+            (window.KiaraNative && KiaraNative.appVersionCode)
+              ? KiaraNative.appVersionCode() : 23});
       });
       if (dj.crash) {
         var cl = String(dj.crash).split('\n');
@@ -84,13 +90,23 @@
     catch (e) { diagFlushing = false; return; }
     p.then(function (r) {
       diagFlushing = false;
-      if (!r.ok) return;
+      if (!r.ok) { /* keep queue, retry later — failures must not vanish */
+        clearTimeout(diagT); diagT = setTimeout(diagFlush, 60000); return; }
       try {
-        var cur = diagQueue().slice(batch.length);
+        /* remove exactly the flushed events by identity (ts+event):
+           slicing by batch length drops fresh events when the 200-cap
+           trimmed the queue while the request was in flight */
+        var sent = {};
+        batch.forEach(function (e) { sent[e.ts + '|' + e.event] = 1; });
+        var cur = diagQueue().filter(function (e) {
+          return !sent[e.ts + '|' + e.event]; });
         localStorage.setItem(DKEY2, JSON.stringify(cur));
       } catch (e) {}
       if (diagQueue().length) { clearTimeout(diagT); diagT = setTimeout(diagFlush, 1000); }
-    }).catch(function () { diagFlushing = false; });
+    }).catch(function () {
+      diagFlushing = false;
+      clearTimeout(diagT); diagT = setTimeout(diagFlush, 60000);
+    });
   }
   window.addEventListener('online', diagFlush);
   document.addEventListener('visibilitychange', function () {
@@ -861,7 +877,7 @@
         try { localLearned = KL._t.stats().learned; } catch (e) {}
         diag('sync.local', localLearned === learned, 'applied',
           {learned: learned, local: localLearned});
-        diag('sync.parity', true, 'ok',
+        diag('sync.parity', localLearned === learned, 'ok',
           {count: r.state.coins || 0, xp: r.state.xp || 0,
            learned: learned, result: 'coins=' + (r.state.coins || 0)});
         return Sync.push().then(function () { return done(); });
@@ -888,20 +904,25 @@
      left Mohammad at learned=0 with no retry and no trace
      (2026-12-27). Retry with backoff until a linked merge lands;
      every attempt is diag-logged, success stops the loop. */
-  var botSyncRetryT = 0, botSyncAttempt = 0;
+  var botSyncRetryT = 0, botSyncAttempt = 0, botSyncInFlight = false;
   function ensureBotSync() {
-    if (!isLogged()) return;
+    if (!isLogged() || botSyncInFlight) return;
+    botSyncInFlight = true;
     clearTimeout(botSyncRetryT);
     botSync(botSyncAttempt > 0).then(function (res) {
+      botSyncInFlight = false;
       if (res && res.ok) { botSyncAttempt = 0; return; }
-      if (res && (res.reason === 'logged-out' || res.reason === 'recovery')) return;
+      /* unlinked will never fix itself by retrying — stop until the
+         user links Telegram (link flow calls ensureBotSync again) */
+      if (res && (res.reason === 'logged-out' || res.reason === 'recovery' ||
+                  res.reason === 'unlinked')) return;
       var delays = [5000, 15000, 45000, 120000, 300000];
       var d = delays[Math.min(botSyncAttempt, delays.length - 1)];
       botSyncAttempt++;
       diag('sync.retry', false, (res && res.reason) || 'fail',
         {attempt: botSyncAttempt, ms: d});
       botSyncRetryT = setTimeout(ensureBotSync, d);
-    });
+    }).catch(function () { botSyncInFlight = false; });
   }
   function faNum(n) {
     return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
@@ -925,7 +946,11 @@
     var body = Object.assign({}, fields, {updated_at: new Date().toISOString()});
     return authed('/rest/v1/profiles?id=eq.' + uid, {
       method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body)
-    }).then(function () { return true; }).catch(function () { return false; });
+    }).then(function () { return true; }).catch(function (e) {
+      /* keep the real failure for diag: swallowing it made every cloud
+         push failure report status 0 with an empty message */
+      Sync.lastProfileErr = e; return false;
+    });
   }
   function pullProfileRow(uid) {
     return authed('/rest/v1/profiles?id=eq.' + uid + '&select=display_name,daily_goal,updated_at')
@@ -1038,13 +1063,13 @@
             return patchProfileRow(s.uid, profileFields).then(function (ok) {
               /* only a real success is recorded: a swallowed failure
                  used to mark the sig done and never retry the row */
-              if (!ok) throw new Error('profile patch failed');
+              if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed');
               Sync.lastProfileSig = sig;
             });
           }));
         }
       }
-      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,msg:String((e&&e.body&&(e.body.code||e.body.message))||'').slice(0,80)}); return false; });
+      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
     });
   };
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
@@ -1800,14 +1825,24 @@
     if (auth) paintAccount();
   }
 
+  var wireTries = 0;
   function wire() {
     K = window.KIARA || null;
-    if (!K) return;
+    var KL = window.KL;
+    /* kiara-live.js loads after this file; the setTimeout(wire,0) below
+       can fire BEFORE it executes (slow parse / busy main thread), and
+       the old early-return then disabled cold-start bot-sync, resume
+       sync and every KL hook for the whole session — intermittently,
+       with no trace (2026-12-27 E2E: learned stayed 0, no /auth/sync).
+       Retry until the live layer exists instead of giving up. */
+    if (!K || !KL) {
+      if (++wireTries <= 100) { setTimeout(wire, 100); return; }
+      diag('app.wire', false, 'no-live-layer', {attempt: wireTries});
+      return;
+    }
     buildScreens();
     bindAuth();
     injectSettingsRows();
-    var KL = window.KL;
-    if (!KL) return;
 
     KL.homeScr = function () { return recoveryPending() ? 'reset' : canLeave() ? 'home' : 'login'; };
     KL.canLeave = canLeave;
@@ -1832,7 +1867,8 @@
       if (prevResume) prevResume();
       /* chain, don't race: bot merge must union over the pulled cloud
          state, not over the pre-pull blob */
-      Sync.pull(false).then(function () { ensureBotSync(); });
+      Sync.pull(false).then(function () { ensureBotSync(); },
+                            function () { ensureBotSync(); });
       pushTheme();
     };
     if (!KL.adoptName) KL.adoptName = function (name) {
@@ -1852,7 +1888,13 @@
          tap or resume. Chained after pull so the merges don't race;
          if pull reloads to adopt cloud state, the next cold start
          runs this again. */
-      Sync.pull(false).then(function () { ensureBotSync(); });
+      diag('app.launch', true, 'coldstart', {online: navigator.onLine !== false});
+      Sync.pull(false).then(function () { ensureBotSync(); },
+                            function () { ensureBotSync(); });
+      /* independent fallback: if pull hangs/rejects silently the bot
+         merge still runs (2026-12-27 E2E: ~1 in 4 cold starts never
+         fired /auth/sync and nothing retried — learned stayed 0) */
+      setTimeout(function () { ensureBotSync(); }, 5000);
       pullProfileRow(uid()).then(function (row) {
         if (row && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
       });

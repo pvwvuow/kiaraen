@@ -559,7 +559,9 @@ console.log("ok - telegram row reset + abort message guards");
 // recorded honestly and retried, never marked done.
 for (const needle of ["if (Sync.dirtyPush) {",
                       "همگام‌سازی نشد؛ اینترنت رو چک کن",
-                      "if (!ok) throw new Error('profile patch failed')",
+                      "if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed')",
+                      "Sync.lastProfileErr = e; return false;",
+                      "name:String((e&&e.name)||'')",
                       "return patchProfileRow(uid(), {daily_goal: g});"]) {
   if (!src.includes(needle)) {
     console.error("FAIL: audit-next4 guard missing", needle); process.exit(1);
@@ -685,7 +687,9 @@ console.log("ok - bind-once + in-flight account-switch + session/telegram guards
 
   // 6) wiring: cold start + resume chain botSync after pull; the
   //    settings telegram row reports the manual result.
-  const chained = src.split("Sync.pull(false).then(function () { ensureBotSync(); });").length - 1;
+  const chained = src.split("function () { ensureBotSync(); });").length - 1;
+  if (!src.includes("setTimeout(function () { ensureBotSync(); }, 5000)"))
+    fail("cold-start botSync fallback timer missing");
   if (chained < 2) fail("cold-start/resume botSync chain missing");
   if (!src.includes("botSync(true, {manual: true})") ||
       !src.includes("K.toast(botSyncMsg(res))"))
