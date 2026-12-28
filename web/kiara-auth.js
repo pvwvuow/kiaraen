@@ -905,11 +905,11 @@
      (2026-12-27). Retry with backoff until a linked merge lands;
      every attempt is diag-logged, success stops the loop. */
   var botSyncRetryT = 0, botSyncAttempt = 0, botSyncInFlight = false;
-  function ensureBotSync() {
+  function ensureBotSync(force) {
     if (!isLogged() || botSyncInFlight) return;
     botSyncInFlight = true;
     clearTimeout(botSyncRetryT);
-    botSync(botSyncAttempt > 0).then(function (res) {
+    botSync(force || botSyncAttempt > 0).then(function (res) {
       botSyncInFlight = false;
       if (res && res.ok) { botSyncAttempt = 0; return; }
       /* unlinked will never fix itself by retrying — stop until the
@@ -924,6 +924,17 @@
       botSyncRetryT = setTimeout(ensureBotSync, d);
     }).catch(function () { botSyncInFlight = false; });
   }
+  var lastAutoSync=0, autoSyncT=0;
+  function autoSync(reason){
+    if(!isLogged()||document.hidden) return;
+    var now=Date.now(); if(now-lastAutoSync<15000) return; lastAutoSync=now;
+    diag('sync.auto',true,reason||'auto',{});
+    Sync.pull(false).then(function(){ensureBotSync(true);},function(){ensureBotSync(true);});
+  }
+  window.KiaraAutoSync=autoSync;
+  if(typeof setInterval!=='undefined')setInterval(function(){autoSync('periodic');},60000);
+  if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)autoSync('foreground');});
+  if(typeof window!=='undefined'&&window.addEventListener){window.addEventListener('online',function(){autoSync('online');});window.addEventListener('focus',function(){autoSync('focus');});}
   function faNum(n) {
     return String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
   }
@@ -1152,7 +1163,7 @@
     if (!isLogged() || Sync.tableOk === false) return;
     bumpTs(); Sync.dirtyPush = true;
     clearTimeout(Sync.pushT);
-    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); }, 4000);
+    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); ensureBotSync(true); }, 2500);
   };
   Sync.onStateSavedRetry = function () {
     clearTimeout(Sync.pushT);
@@ -1862,6 +1873,7 @@
     KL.afterGo = function (scr) {
       if (prevAfter) prevAfter(scr);
       paintAuthChrome(scr);
+      if(['learn','review','quiz','words','progress','home'].indexOf(scr)>=0) autoSync('enter-'+scr);
     };
     KL.onResume = function () {
       if (prevResume) prevResume();

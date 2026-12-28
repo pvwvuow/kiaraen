@@ -75,6 +75,7 @@
           '<div class="fa">' + esc(w[4] || '') + '</div></div>' +
         '<img class="kh-mascot" src="kiara-mascot.webp" alt="" draggable="false">' +
       '</section>' +
+      '<div class="kh-total"><div class="kh-total-t"><span>پیشرفت کل</span><b id="kh-total-n"></b></div><div class="kh-thin"><i id="kh-total-bar"></i></div></div>' +
       '<div class="kh-cards">' +
         '<section class="kh-card" id="kh-flash"><span class="ic">' + IC.layers + '</span>' +
           '<b>فلش‌کارت</b><span id="kh-flash-sub">مرور به‌روز است</span>' +
@@ -162,6 +163,9 @@
       var s = T.stats(), ST = T.state(), li = T.lessonInfo();
       var st = document.querySelector('#kh-streak span');
       if (st) st.textContent = fa(s.streak);
+      var books=T.bookList?T.bookList():[]; var totAll=books.reduce(function(a,b){return a+b.total;},0)||3600;
+      set('kh-total-n', fa(s.learned)+' از '+fa(totAll)+' واژه');
+      bar('kh-total-bar', s.learned/totAll*100);
       set('kh-flash-sub', s.due ? fa(s.due) + ' کارت برای مرور' : 'مرور به‌روز است');
       var x = ST.d[String(T.today())] || {l: 0, r: 0};
       var work = (x.l || 0) + (x.r || 0);

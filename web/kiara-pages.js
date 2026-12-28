@@ -256,10 +256,10 @@
       lastTap = now; return true;
     }
     $('[data-ok]', el).addEventListener('click', function () {
-      if (tapGuard()) clickEl(document.getElementById(o.okId));
+      if (tapGuard()){clickEl(document.getElementById(o.okId));slideAnim(1);if(el._sync)el._sync();}
     });
     $('[data-later]', el).addEventListener('click', function () {
-      if (tapGuard()) clickEl(document.getElementById(o.laterId));
+      if (tapGuard()){clickEl(document.getElementById(o.laterId));slideAnim(1);if(el._sync)el._sync();}
     });
     $('[data-done-a]', el).addEventListener('click', function () {
       clickEl(document.getElementById(o.doneAId));
@@ -308,6 +308,12 @@
         var nb = $('[data-next]', el);
         if (nb) nb.disabled = !!ns.done;
       }
+      var under=$('[data-under]',el);
+      if(under&&o.nav&&window.KIARA&&KIARA.learnNavState){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+        under.style.opacity=(hasNext||hasPrev)?'.55':'0';
+        under.style.transform='translateY(10px) scale(.96)';
+        var ul=$('[data-under-label]',under); if(ul)ul.textContent=hasNext?'کارت بعدی':'کارت قبلی';
+        var uw2=$('[data-under-word]',under); if(uw2)uw2.textContent=hasNext?(ns2.nextWord||''):(ns2.prevWord||'');}
       var done = o.doneId && document.getElementById(o.doneId);
       var isDone = !!(done && done.classList.contains('on'));
       $('[data-main]', el).style.display = isDone ? 'none' : '';
@@ -367,8 +373,8 @@
         '<span class="kp-pill" data-coin>' + clay('coin') + '<span data-coin-t></span></span>' +
         heartsHtml() + '</div>' +
       '<div data-main>' +
-        '<section class="kp-hero kp-quiz-hero"><div class="q">معنی این واژه چیه؟</div>' +
-          '<div class="w" data-word></div>' + clay('sparkles') + '</section>' +
+        '<div class="kp-stack kp-quiz-stack"><div class="kp-undercard kp-quiz-under" aria-hidden="true"><span>سؤال بعدی</span></div><section class="kp-hero kp-quiz-hero" data-qhero><div class="q">معنی این واژه چیه؟</div>' +
+          '<div class="w" data-word></div>' + clay('sparkles') + '</section></div>' +
         '<div data-opts></div>' +
       '</div>' +
       '<div class="kp-card kp-done" data-done style="display:none">' +
@@ -391,7 +397,10 @@
       /* the visible title must be THIS quiz's title (lesson/mistakes/
          placement/quick/topic/level), never a hard-coded «آزمون درس» */
       setText(el, '.kp-title h1', txt($('#scr-quiz .shead b')) || 'آزمون سریع');
-      setText(el, '[data-word]', txt(document.getElementById('q-word')));
+      var qw=txt(document.getElementById('q-word')); var prevQ=el._lastQ;
+      setText(el, '[data-word]', qw);
+      if(prevQ&&qw&&prevQ!==qw){var hero=$('[data-qhero]',el); if(hero){hero.classList.remove('kp-fade-in');void hero.offsetWidth;hero.classList.add('kp-fade-in');}}
+      el._lastQ=qw;
       setText(el, '[data-pill-t]', txt(document.getElementById('q-pill')));
       setText(el, '[data-coin-t]', txt(document.getElementById('q-coin')));
       syncHearts(el, '#q-hearts');
@@ -512,7 +521,7 @@
       var done = books.reduce(function (a, b) { return a + b.done; }, 0);
       var total = books.reduce(function (a, b) { return a + b.total; }, 0);
       setText(el, '[data-book-prog]', 'پیشرفت کتاب ' + fa(done) + '/' + fa(total));
-      if (!lessonView.book) {
+      if (!lessonView.book) { el.classList.remove('kp-volume-open');
         box.innerHTML = '<div class="kp-books">' + books.map(function (b) {
           return '<button class="kp-book" data-book="' + b.book + '">' +
             esc(b.label) + '</button>';
@@ -521,8 +530,11 @@
         var units = KL._t.unitList(lessonView.book);
         var bd = units.reduce(function (a, u) { return a + u.done; }, 0);
         var bt = units.reduce(function (a, u) { return a + u.total; }, 0);
+        el.classList.add('kp-volume-open');
+        var bk=books.filter(function(b){return b.book===lessonView.book;})[0]||{done:0,total:600};
         box.innerHTML =
-          '<div class="kp-sec"><h2>جلد ' + fa(lessonView.book) + '</h2>' +
+          '<div class="kp-bookpage-hero"><h2>جلد ' + fa(lessonView.book) + '</h2><p>' + fa(bk.done) + ' از ' + fa(bk.total) + ' واژه · ۳۰ یونیت</p><div class="kh-thin" style="margin-top:12px"><i style="width:' + (bk.total?bk.done/bk.total*100:0) + '%"></i></div></div>' +
+          '<div class="kp-sec"><h2>یونیت‌ها</h2>' +
           '<span class="kp-pill">پیشرفت ' + fa(bd) + '/' + fa(bt) + '</span></div>' +
           '<div class="kp-books">' + units.map(function (u) {
             return '<button class="kp-book" data-unit="' + u.unit + '">' +

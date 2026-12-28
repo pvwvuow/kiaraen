@@ -1027,3 +1027,20 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
 .kp-books{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kp-book{background:var(--kp-card);border:1px solid var(--kp-line);border-radius:18px;padding:15px 10px;font:inherit;font-weight:800;color:inherit;cursor:pointer}
 .kp-week-n{font-size:13px;font-weight:900}
+
+/* fade+peek card transition (Mohammad 2026-12-28) */
+@keyframes kpFadeIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.kp-fade-in{animation:kpFadeIn .38s ease}
+.kp-flash.slide-from-right{animation:kpSlideFromRight .38s ease}
+.kp-flash.slide-from-left{animation:kpSlideFromLeft .38s ease}
+.kp-undercard{transition:opacity .3s ease,transform .3s ease}
+.kp-quiz-stack{margin:6px 4px 18px}
+.kp-quiz-under{opacity:.45;transform:translateY(10px) scale(.96);align-items:center}
+.kp-quiz-hero{position:relative;z-index:1}
+
+/* quiz feedback: color only, no tick/cross icons; hearts bare */
+#scr-quiz .opt .mark{display:none!important}
+.kp-hearts{background:none!important;border:none!important;box-shadow:none!important;padding:0!important}
+.kp-bookpage-hero{background:linear-gradient(135deg,#FECE01,#FFE873);border-radius:26px;padding:22px;margin:6px 2px 16px;color:#1C1A17}
+.kp-bookpage-hero h2{margin:0 0 6px;font-size:26px}.kp-bookpage-hero p{margin:0;font-weight:700;opacity:.75}
+.kp-volume-open .kp-search,.kp-volume-open [data-shelf],.kp-volume-open [data-discover],.kp-volume-open .kp-saved,.kp-volume-open [data-all]{display:none!important}

@@ -166,7 +166,19 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url?.startsWith("file:///android_asset/") != true) return
                 pageReady = true
-                hideSplash()
+                // ONE splash until the page itself is ready (KL+KIARA
+                // painted), not merely loaded: hiding on load showed
+                // login/home/sync repaints as 3-4 loading states.
+                var tries = 0
+                fun pollReady() {
+                    view.evaluateJavascript(
+                        "(window.KL&&window.KIARA&&document.querySelector('.scr.on'))?1:0"
+                    ) { r ->
+                        if (r == "1" || ++tries > 30) hideSplash()
+                        else view.postDelayed({ pollReady() }, 100)
+                    }
+                }
+                pollReady()
                 pushInsets()
                 pendingAuthCallback?.let { deliverAuthCallback(it) }
             }
@@ -202,19 +214,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     setImageResource(R.drawable.ic_launcher_foreground)
                     contentDescription = null
                 },
-                FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER).apply {
-                    bottomMargin = dp(56)
-                },
-            )
-            addView(
-                ProgressBar(activity).apply {
-                    isIndeterminate = true
-                    indeterminateTintList =
-                        android.content.res.ColorStateList.valueOf(Color.parseColor("#1C1A17"))
-                },
-                FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER).apply {
-                    topMargin = dp(190)
-                },
+                FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER),
             )
         }
         splash = splashView
@@ -567,6 +567,18 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     // nothing to open on this phone
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun ringerMode(): String {
+            return try {
+                val am = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                when (am.ringerMode) {
+                    android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
+                    android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                    else -> "normal"
+                }
+            } catch (t: Throwable) { "normal" }
         }
 
         @JavascriptInterface

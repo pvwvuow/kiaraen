@@ -757,6 +757,7 @@
   var audioCtx = null, pops = 0;
   function pop(kind) {
     if (!ST.set.sound) return false;
+    try{if(N&&N.ringerMode&&N.ringerMode()!=='normal')return false;}catch(e){}
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;

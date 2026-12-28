@@ -2735,11 +2735,10 @@
     qpend = {g: g, at: at};
     setTimeout(function(){
       if (g !== qgen || at !== qi) return; /* left / new quiz started */
-      var scr = document.getElementById('scr-quiz');
-      if (!scr || !scr.classList.contains('on')) return; /* qpend resumes on return */
       qpend = null;
       qAdvance();
     }, isOk ? 950 : 1350);
+    setTimeout(function(){ if(g===qgen&&at===qi&&qpend){qpend=null;qAdvance();} }, 2800);
   }
   function qAdvance(){
     qi++;

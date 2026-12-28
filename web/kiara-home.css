@@ -149,3 +149,6 @@ html.kdark .nitem.active .kclay { background: #33290E; }
 
 html.kdark #khome .kh-sec a { color: #FFD34D; }
 html.kdark #khome .kh-row .pct { color: #B4AB98; }
+
+.kh-total{margin:14px 2px 4px}.kh-total-t{display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;color:#7A5B00;margin-bottom:6px}
+.kh-thin{height:5px;border-radius:99px;background:rgba(0,0,0,.08);overflow:hidden}.kh-thin i{display:block;height:100%;width:0;background:#FECE01;border-radius:99px;transition:width .5s ease}
