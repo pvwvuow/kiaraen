@@ -81,7 +81,7 @@ jobs:
           test -n "$KIARA_KEYSTORE_BASE64"
           echo "$KIARA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kiara.keystore"
           export KIARA_KEYSTORE_PATH="$RUNNER_TEMP/kiara.keystore"
-          gradle :app:assembleRelease :app:bundleRelease --no-daemon
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon -Pkiara.signing.storeFile="$KIARA_KEYSTORE_PATH" -Pkiara.signing.storePassword="$KIARA_KEYSTORE_PASSWORD" -Pkiara.signing.keyAlias="$KIARA_KEY_ALIAS" -Pkiara.signing.keyPassword="$KIARA_KEY_PASSWORD" -Pkiara.supabase.url="$SUPABASE_URL" -Pkiara.supabase.anonKey="$SUPABASE_ANON_KEY"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/kiaraen-v0.10.13-vc27.apk
           cp app/build/outputs/bundle/release/app-release.aab dist/kiaraen-v0.10.13-vc27.aab
