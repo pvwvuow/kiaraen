@@ -152,3 +152,9 @@ html.kdark #khome .kh-row .pct { color: #B4AB98; }
 
 .kh-total{margin:14px 2px 4px}.kh-total-t{display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;color:#7A5B00;margin-bottom:6px}
 .kh-thin{height:5px;border-radius:99px;background:rgba(0,0,0,.08);overflow:hidden}.kh-thin i{display:block;height:100%;width:0;background:#FECE01;border-radius:99px;transition:width .5s ease}
+
+/* v4 touch targets >=44 (UI audit 2026-12-28) */
+#khome .kh-bell{width:44px;height:44px}
+#khome .kh-streak{min-height:44px}
+#khome .kh-say{width:44px;height:44px}
+#khome .kh-sec a{display:inline-flex;align-items:center;min-height:44px}

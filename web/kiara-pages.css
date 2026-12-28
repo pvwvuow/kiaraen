@@ -1044,3 +1044,32 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
 .kp-bookpage-hero{background:linear-gradient(135deg,#FECE01,#FFE873);border-radius:26px;padding:22px;margin:6px 2px 16px;color:#1C1A17}
 .kp-bookpage-hero h2{margin:0 0 6px;font-size:26px}.kp-bookpage-hero p{margin:0;font-weight:700;opacity:.75}
 .kp-volume-open .kp-search,.kp-volume-open [data-shelf],.kp-volume-open [data-discover],.kp-volume-open .kp-saved,.kp-volume-open [data-all]{display:none!important}
+
+/* ── v4 standard app chrome (Mohammad 2026-12-28 UI audit) ──
+   Every subpage: sticky top app bar with 48px back button at top,
+   title+subtitle, icon tile. Drill-downs (جلد/یونیت) get the same bar
+   with their own title; no bottom «⬅️ برگشت» rows anywhere. */
+.kp-top{position:sticky;top:-20px;z-index:30;margin:-20px -16px 16px;
+  padding:16px 16px 12px;background:var(--kp-bg);
+  border-bottom:1px solid var(--kp-line)}
+.kp-back{width:48px;height:48px;border-radius:16px}
+.kp-back::before{inset:0}
+.kp-back svg{width:22px;height:22px}
+.kp-bm{width:44px;height:44px}
+.kp-seg button{min-height:44px}
+.kp-sec a{display:inline-flex;align-items:center;min-height:44px}
+.kp-search input{height:44px!important}
+.kp-search-go{width:44px;height:44px;flex:none}
+#scr-topic .kp .tsb,#scr-topic .kp .tbm,#scr-topic .kp .tdel{width:44px;height:44px}
+#scr-level .kp .lvchip{min-height:44px}
+.kp-topic-filters button,html.kdark .kp-topic-filters button{height:44px;min-height:44px}
+.kp-profile-hero .edit{min-height:44px}
+.kp-auth-link,.kp-forgot{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+/* words drill-down: only the lessons box + app bar stay visible */
+.kp-volume-open>.kp-search,.kp-volume-open>.kp-sec,.kp-volume-open>[data-shelf],
+.kp-volume-open>[data-discover],.kp-volume-open>.kp-saved,
+.kp-volume-open>[data-search-empty]{display:none!important}
+.kp-unit-actions{position:sticky;bottom:92px;z-index:20;margin-top:18px;
+  padding:12px 0 4px;background:linear-gradient(to top,var(--kp-bg) 88%,transparent)}
+.kp-book{min-height:56px}
+.kforgot,.kresend{min-height:44px!important}

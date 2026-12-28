@@ -30,7 +30,7 @@ if (fs.existsSync(sharedPath)) {
 const pages = fs.readFileSync(path.join(ROOT, "web/kiara-pages.js"), "utf8");
 const live = fs.readFileSync(path.join(ROOT, "web/kiara-live.js"), "utf8");
 for (const needle of ["🪜 درس‌به‌درس", "data-lessons", "bookList", "unitList",
-                      "هفت روز اخیر", "week7", "🎯 آزمون یونیت", "⬅️ برگشت"])
+                      "هفت روز اخیر", "week7", "🎯 آزمون یونیت", "data-lessons-back"])
   eq(pages.includes(needle) || live.includes(needle), true, `app shows «${needle}»`);
 eq(pages.includes("واژه‌ها برای سطح تو"), false,
   "no CEFR level tiles in app lesson path (bot has none)");

@@ -517,6 +517,27 @@
     var lessonView = {book: 0, unit: 0};
     function renderLessons() {
       var box = $('[data-lessons]', el); if (!box || !window.KL || !KL._t.bookList) return;
+      var topEl = $('.kp-top', el);
+      if (topEl) {
+        if (!lessonView.book) {
+          if (topEl.getAttribute('data-drill')) {
+            topEl.removeAttribute('data-drill');
+            topEl.innerHTML = '<div class="kp-title"><h1>واژه‌ها</h1><p>درس‌به‌درس و مجموعه‌ها</p></div><span class="kp-tile">' + clay('book') + '</span>';
+          }
+        } else {
+          var ttl = 'جلد ' + fa(lessonView.book) + (lessonView.unit ? ' · یونیت ' + fa(lessonView.unit) : '');
+          var sub = lessonView.unit ? 'لغت‌های این یونیت' : '۳۰ یونیت · یک یونیت انتخاب کن';
+          topEl.setAttribute('data-drill', '1');
+          topEl.innerHTML = '<button class="kp-back" data-lessons-back aria-label="بازگشت">' + BACK + '</button>' +
+            '<div class="kp-title"><h1>' + ttl + '</h1><p>' + sub + '</p></div>' +
+            '<span class="kp-tile">' + clay('book') + '</span>';
+          var tb = $('[data-lessons-back]', topEl);
+          if (tb) tb.addEventListener('click', function () {
+            if (lessonView.unit) lessonView.unit = 0; else lessonView.book = 0;
+            el.scrollTop = 0; renderLessons();
+          });
+        }
+      }
       var books = KL._t.bookList();
       var done = books.reduce(function (a, b) { return a + b.done; }, 0);
       var total = books.reduce(function (a, b) { return a + b.total; }, 0);
@@ -540,15 +561,14 @@
             return '<button class="kp-book" data-unit="' + u.unit + '">' +
               esc(u.label) + '</button>';
           }).join('') + '</div>' +
-          '<button class="kp-row" data-lessons-back><span class="meta"><b>⬅️ برگشت</b></span></button>';
+';
       } else {
         var entries = KL._t.unitEntries(lessonView.book, lessonView.unit);
         var st = KL._t.state();
         var read = entries.filter(function (e) { return !!st.w[e.lemma]; }).length;
         var mark = KL._t.unitMark(lessonView.book, lessonView.unit);
         box.innerHTML =
-          '<div class="kp-sec"><h2>جلد ' + fa(lessonView.book) +
-          ' · یونیت ' + fa(lessonView.unit) + (mark ? ' ' + mark : '') + '</h2>' +
+          '<div class="kp-sec"><h2>لغت‌های یونیت' + (mark ? ' ' + mark : '') + '</h2>' +
           '<span class="kp-pill">' + fa(read) + '/' + fa(entries.length) + ' لغت</span></div>' +
           entries.map(function (e) {
             return '<div class="kp-row"><span class="meta"><b dir="ltr">' +
@@ -556,23 +576,23 @@
               (st.m[e.lemma] ? ' 🩹' : '') + (st.bm[e.lemma] ? ' 🔖' : '') +
               '</b><span>' + esc(e.fa) + '</span></span></div>';
           }).join('') +
-          '<div class="kp-btnrow" style="margin-top:14px">' +
+          '<div class="kp-btnrow kp-unit-actions">' +
           '<button class="kp-btn" data-unit-start>' + clay('play') +
           (read === entries.length ? '📖 لغت‌به‌لغت' : 'شروع خواندن') + '</button>' +
           (read === entries.length
             ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
               '🎯 آزمون یونیت</button>' : '') +
           '</div>' +
-          '<button class="kp-row" data-lessons-back><span class="meta"><b>⬅️ برگشت</b></span></button>';
+';
       }
       $$('[data-book]', box).forEach(function (b) {
         b.addEventListener('click', function () {
-          lessonView = {book: +b.getAttribute('data-book'), unit: 0}; renderLessons();
+          lessonView = {book: +b.getAttribute('data-book'), unit: 0}; el.scrollTop = 0; renderLessons();
         });
       });
       $$('[data-unit]', box).forEach(function (b) {
         b.addEventListener('click', function () {
-          lessonView.unit = +b.getAttribute('data-unit'); renderLessons();
+          lessonView.unit = +b.getAttribute('data-unit'); el.scrollTop = 0; renderLessons();
         });
       });
       var bk = $('[data-lessons-back]', box);
@@ -1350,7 +1370,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.11';
+  var FALLBACK_VERSION = '0.10.14';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
