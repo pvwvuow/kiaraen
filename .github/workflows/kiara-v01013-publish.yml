@@ -72,10 +72,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          KIARA_KEYSTORE_BASE64: ${{ secrets.KIARA_KEYSTORE_BASE64 }}
-          KIARA_KEYSTORE_PASSWORD: ${{ secrets.KIARA_KEYSTORE_PASSWORD }}
-          KIARA_KEY_ALIAS: ${{ secrets.KIARA_KEY_ALIAS }}
-          KIARA_KEY_PASSWORD: ${{ secrets.KIARA_KEY_PASSWORD }}
+          KIARA_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KIARA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KIARA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KIARA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euxo pipefail
           test -n "$KIARA_KEYSTORE_BASE64"
