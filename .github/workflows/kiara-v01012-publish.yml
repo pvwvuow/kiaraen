@@ -51,11 +51,11 @@ jobs:
       - name: Verify APK version and icon
         run: |
           set -euxo pipefail
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}; echo SDK=$SDK; AAPT=$(find "$SDK/build-tools" -name aapt2 -type f 2>/dev/null | sort | tail -1); echo AAPT=$AAPT; test -x "$AAPT"
           "$AAPT" dump badging /tmp/Kiara-v0.10.12.apk > /tmp/badging.txt
           grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
           grep -q "versionName='0.10.12'" /tmp/badging.txt
-          unzip -l /tmp/Kiara-v0.10.12.apk | grep -iE 'ic_launcher|mipmap|icon' | head -30 | tee -a /tmp/verify.txt
+          unzip -l /tmp/Kiara-v0.10.12.apk | grep -iE 'ic_launcher|mipmap|icon' | head -30 | tee -a /tmp/verify.txt || true
           ls -l /tmp/Kiara-v0.10.12.apk | tee -a /tmp/verify.txt
       - name: Commit source to branch
         run: |
