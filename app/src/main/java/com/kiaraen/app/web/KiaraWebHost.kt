@@ -236,6 +236,18 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 }
             }
         }
+        // Pronunciation proof for diag: route only, no spoken text.
+        TtsPlayer.onSpeechOk = { route ->
+            activity.runOnUiThread {
+                if (!activity.isDestroyed) {
+                    webView?.evaluateJavascript(
+                        "window.KL && KL.sayOk && KL.sayOk(" +
+                            org.json.JSONObject.quote(route) + ")",
+                        null,
+                    )
+                }
+            }
+        }
         // Theme was already read once by MainActivity for the chrome;
         // reading DataStore again here blocked the main thread a second
         // time on every cold start.
@@ -494,6 +506,28 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     }
                 }
             }
+        }
+
+        /**
+         * "ok" when a reminder notification can actually be shown,
+         * otherwise why not ("permission"/"channel"/"disabled"). The
+         * page logs it to diag when the reminder is on, so a silently
+         * undeliverable reminder is visible without user testing.
+         * Android 8 (Galaxy S9+): no runtime permission exists; the
+         * channel + app-level toggle are the whole story.
+         */
+        @JavascriptInterface
+        fun reminderStatus(): String {
+            if (!ReminderScheduler.hasNotificationPermission(app)) return "permission"
+            ReminderScheduler.ensureChannel(app)
+            val nm = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
+                as android.app.NotificationManager
+            if (nm.getNotificationChannel(ReminderScheduler.CHANNEL_ID)?.importance ==
+                android.app.NotificationManager.IMPORTANCE_NONE
+            ) return "channel"
+            return if (androidx.core.app.NotificationManagerCompat.from(app)
+                    .areNotificationsEnabled()
+            ) "ok" else "disabled"
         }
 
         @JavascriptInterface

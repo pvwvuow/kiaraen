@@ -40,6 +40,14 @@ object TtsPlayer {
      */
     @Volatile var onSpeechFailed: ((String) -> Unit)? = null
 
+    /**
+     * Set by the WebView host: called with the route ("native"/"online")
+     * when pronunciation actually started playing, so diag can prove
+     * speech works on this phone without the user testing/reporting.
+     * Route only — never the spoken text.
+     */
+    @Volatile var onSpeechOk: ((String) -> Unit)? = null
+
     // Bumped on every new online request / stop: a slow host answering
     // after a newer tap must not start talking over it.
     @Volatile private var onlineSeq = 0
@@ -172,6 +180,7 @@ object TtsPlayer {
                             )
                         }
                         runCatching { m.start() }
+                            .onSuccess { runCatching { onSpeechOk?.invoke("online") } }
                             .onFailure { attempt(host + 1) }
                     }
                     mp.setOnCompletionListener {
@@ -338,7 +347,9 @@ object TtsPlayer {
                 } else runCatching {
                     engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
-                        override fun onDone(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            runCatching { onSpeechOk?.invoke("native") }
+                        }
                         @Deprecated("deprecated in API 21")
                         override fun onError(utteranceId: String?) {
                             lastEnglish?.let { speakOnline(it.first, it.second) }

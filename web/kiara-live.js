@@ -876,12 +876,25 @@
         var failed = false;
         var next = function () { if (!failed) { failed = true; attempt(); } };
         a.onerror = next;
+        a.onplaying = function () { KL.sayOk('online'); };
         var p = a.play();
         if (p && p.catch) p.catch(next);
       } catch (e) { attempt(); }
     }
     attempt();
   }
+  /* Pronunciation proof for diag (route only, never the word): native
+     bridge reports KL.sayOk when speech actually started; streamed
+     audio reports on playing. Deduped per route so a listening queue
+     does not flood the diag queue. */
+  var sayOkAt = {};
+  KL.sayOk = function (route) {
+    route = route === 'native' ? 'native' : 'online';
+    var now = Date.now();
+    if (sayOkAt[route] && now - sayOkAt[route] < 600000) return;
+    sayOkAt[route] = now;
+    if (window.KDiag) KDiag('tts', true, route + '-ok', {});
+  };
   KL.sayFailed = function (t) {
     if (window.KDiag) KDiag('tts', false, 'native-failed', {count: String(t||'').length});
     t = String(t || '').trim();
@@ -1551,8 +1564,19 @@
     remDays().forEach(function (b, i) { b.classList.toggle('on', !!ST.rem.days[i]); });
     txt($('#m-rem-days'), fa(ST.rem.days.filter(Boolean).length) + ' روز فعال است');
   }
+  var remDiagDone = false;
   function syncRem(fromUser) {
     if (!N || !N.setReminder) return;
+    /* Reminder deliverability proof for diag, once per load: an "on"
+       reminder Android cannot show (permission/channel/app toggle)
+       must be visible to Kiara without the user testing anything. */
+    if (ST.rem.on && !remDiagDone && N.reminderStatus) {
+      remDiagDone = true;
+      try {
+        var rs = String(N.reminderStatus() || 'unknown');
+        if (window.KDiag) KDiag('reminder.state', rs === 'ok', rs, {});
+      } catch (e) {}
+    }
     var hm = String(ST.rem.t).split(':'), h = parseInt(hm[0], 10), m = parseInt(hm[1], 10);
     var days = DAYS_EN.filter(function (_, i) { return !!ST.rem.days[i]; }).join(',');
     var sh = ST.rem.smart ? smartHour() : null;
