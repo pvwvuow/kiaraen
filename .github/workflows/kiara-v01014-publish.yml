@@ -75,9 +75,9 @@ jobs:
                   p.write_text(s.rstrip()+'\n\n'+css)
           # version bump 0.10.13 -> 0.10.14, vc 27 -> 28
           import subprocess
-          files=subprocess.check_output("grep -rl '0.10.13' --exclude-dir=.git --exclude-dir=.github . | grep -v 'docs/releases/v0.10.13.md' || true",shell=True,text=True).split()
+          files=subprocess.check_output("grep -rlE '0\.10\.(13|11)' --exclude-dir=.git --exclude-dir=.github . | grep -v 'docs/releases/' || true",shell=True,text=True).split()
           for f in files:
-              p=pathlib.Path(f); p.write_text(p.read_text().replace('0.10.13','0.10.14').replace('۰.۱۰.۱۳','۰.۱۰.۱۴'))
+              p=pathlib.Path(f); p.write_text(p.read_text().replace('0.10.13','0.10.14').replace('0.10.11','0.10.14').replace('۰.۱۰.۱۳','۰.۱۰.۱۴').replace('۰.۱۰.۱۱','۰.۱۰.۱۴'))
           edit('app/build.gradle.kts',[('versionCode = 27','versionCode = 28')])
           # parity test: top-back standard replaces bottom برگشت requirement
           tp=pathlib.Path('scripts/web/test_structure_parity.mjs')
