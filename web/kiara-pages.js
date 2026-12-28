@@ -579,7 +579,12 @@
       });
     }
     el._renderLessons = renderLessons;
-    $('[data-guide]', el).addEventListener('click', function () {
+    /* words overlay has no [data-guide] button (that lives on help):
+       the unguarded listener threw here, buildAll swallowed it, and
+       el._sync below was never assigned — درس‌به‌درس and مجموعه‌های من
+       rendered empty forever on Mohammad's phone (2026-12-28). */
+    var guideBtn = $('[data-guide]', el);
+    if (guideBtn) guideBtn.addEventListener('click', function () {
       clickEl($('#scr-words .vguide'));
     });
     el._sync = function () {
@@ -1333,7 +1338,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.9';
+  var FALLBACK_VERSION = '0.10.10';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1815,7 +1820,22 @@
       sub: 'حداقل ۸ حرف؛ این بار یه جای امن نگهش دار',
       altText: '', altBtn: '', altId: 'k-rcancel'}); }
   ];
-  function buildAll() { BUILDERS.forEach(function (b) { try { b(); } catch (e) {} }); }
+  /* builder/sync failures must surface in diag, never vanish: a silent
+     catch here hid the empty درس‌به‌درس page until Mohammad found it.
+     Deduped per message so the 800ms tick cannot flood the queue. */
+  var diagSeen = {};
+  function reportPageError(where, e) {
+    var msg = String((e && e.message) || e || '').slice(0, 120);
+    var key = where + '|' + msg;
+    if (diagSeen[key]) return;
+    diagSeen[key] = 1;
+    if (window.KDiag) KDiag('page.error', false, where, {msg: msg});
+  }
+  function buildAll() {
+    BUILDERS.forEach(function (b, i) {
+      try { b(); } catch (e) { reportPageError('build' + i, e); }
+    });
+  }
   function sync() {
     if (window.__kiaraReadAloud) {
       var onScr = $('.scr.on');
@@ -1825,7 +1845,10 @@
       }
     }
     var cur = $('.scr.on .kp');
-    if (cur && cur._sync) { try { cur._sync(); } catch (e) {} }
+    if (cur && cur._sync) {
+      try { cur._sync(); }
+      catch (e) { reportPageError('sync:' + (cur.getAttribute('data-kp') || '?'), e); }
+    }
   }
   function start() {
     buildAll();

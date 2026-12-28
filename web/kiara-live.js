@@ -572,14 +572,25 @@
     return out;
   }
   /* هفت روز اخیر, bot weekChart parity: rolling last 7 days ending
-     today, count = words first learned that day (d.l, backfilled from
-     bot learned_log), ✓ when only activity (d.a) exists. */
+     today, count = words first LEARNED that day, ✓ when only activity
+     exists. Counted from the word records themselves (same learned
+     gate as stats(), day = w.t, which is also the day sync writes to
+     the bot learned_log), NOT from d.l: d.l increments on READ (b:0
+     seen, goal credit), so the week pill showed 150 «لغت تازه» while
+     the bot learned_log held 121 (Mohammad, 2026-12-28). Deriving it
+     also self-heals already-inflated local d.l values. */
   function week7() {
     var t = today(), names = ['1شنبه','2شنبه','3شنبه','4شنبه','5شنبه','جمعه','شنبه'];
+    var per = {};
+    Object.keys(ST.w).forEach(function (en) {
+      var w = ST.w[en];
+      if (w && w.b >= 1 && (!w.mn || (w.rp || 0) >= 2) && w.t)
+        per[w.t] = (per[w.t] || 0) + 1;
+    });
     var out = [];
     for (var i = 6; i >= 0; i--) {
       var d = t - i, x = dayGet(d) || {}, wd = new Date(d * 86400000).getUTCDay();
-      out.push({day: d, n: x.l || 0, active: (x.a || 0) > 0 || (x.r || 0) + (x.q || 0) > 0,
+      out.push({day: d, n: per[d] || 0, active: (x.a || 0) > 0 || (x.r || 0) + (x.q || 0) > 0,
         today: i === 0, label: i === 0 ? 'امروز' : names[wd]});
     }
     return out;
