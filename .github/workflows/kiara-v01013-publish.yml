@@ -60,7 +60,7 @@ jobs:
       - name: Web tests
         run: |
           set -euxo pipefail
-          for t in scripts/test-*.mjs; do echo "== $t"; node "$t"; done
+          ls -R scripts web 2>/dev/null | head -100; for t in $(find scripts web -name 'test-*.mjs' 2>/dev/null | sort); do echo "== $t"; node "$t"; done
       - name: Unit tests
         timeout-minutes: 15
         env:
