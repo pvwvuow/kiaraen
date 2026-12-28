@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config
  * without POST_NOTIFICATIONS the post must honestly report false.
  */
 @RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
 class ReminderSchedulerTest {
 
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
