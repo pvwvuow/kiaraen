@@ -1,6 +1,8 @@
 name: Kiara v0.10.12 publish
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/integration-v0.9]
+    paths: ['.github/workflows/kiara-v01012-publish.yml']
 permissions:
   contents: write
 jobs:
