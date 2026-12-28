@@ -41,7 +41,7 @@ class ReminderSchedulerTest {
         assertEquals(1, shadow.allNotifications.size)
         assertEquals(
             "وقت کیاراست! 🌟",
-            shadow.allNotifications[0].notification.extras
+            shadow.allNotifications[0].extras
                 .getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
         )
     }
