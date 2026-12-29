@@ -1003,7 +1003,9 @@
      level still routes to the lobby on the default level. While an auth
      screen is up the level is preselected but the gate stays — the
      router would only bounce duel back to login anyway. */
+  var DUEL_ENABLED = false; /* disabled for now (Mohammad 2026-12-29) */
   function open(level) {
+    if (!DUEL_ENABLED) return;
     buildScreen();
     var routed = arguments.length > 0;
     var wanted = normalizeLevel(level);

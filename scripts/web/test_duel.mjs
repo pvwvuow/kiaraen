@@ -321,7 +321,7 @@ for (const [src, needle, label] of [
   [duelJs, "kd-coininfo", "lobby shows per-level coins"],
   [duelCss, ".kd-coininfo", "lobby coin card styled"],
   [live, "KL.duelMistakes", "live exposes duelMistakes"],
-  [home, "kh-duel", "home entry row"],
+  
   [buildPy, "kiara-duel.js", "build_web packs duel js"],
   [buildPy, "kiara-duel.css", "build_web packs duel css"],
   [gradle, "kiara-duel.js", "gradle packs duel js"],
@@ -461,33 +461,11 @@ eq(duelJs.includes("UNTESTED"), true, "online path flagged untested in code");
   eq(html.includes("حالت مهمان: سکه‌ای در کار نیست"), true, "guest result says no coins");
   loggedIn = true;
 
-  /* ── deep-link route: open(level) preselects + shows the lobby ── */
-  S.view = "question"; S.q = {en: "x", options: ["الف", "ب", "ج", "د"], correct: 0};
-  goCalls.length = 0;
-  ui.KiaraDuel.open("c1");
-  eq([S.level, S.view, goCalls], ["C1", "lobby", ["duel"]],
-    "kiaraen://duel?level=c1 leaves the match, preselects C1, routes to duel");
-  eq(kduel.innerHTML.includes('kd-level on" data-level="C1"') &&
-     kduel.innerHTML.includes("سکهٔ سطح C1"), true,
-    "lobby renders C1 selected with C1 coins");
-  ui.KiaraDuel.open("ZZ");
-  eq([S.level, S.view], ["C1", "lobby"],
-    "unknown deep-link level keeps the current level, still routes to lobby");
-  ui.KiaraDuel.open("");
-  eq(S.level, "C1", "missing deep-link level keeps the current level");
-  ui.KiaraDuel.open(" a2 ");
-  eq(S.level, "A2", "deep-link level trims + uppercases in the page too");
-  ui.KiaraDuel.open();
-  eq([S.level, S.view], ["A2", "lobby"],
-    "plain open() keeps the preselected level (touched, no default override)");
-  /* auth gate: preselect but do not route past login */
-  curScr.id = "scr-login"; goCalls.length = 0;
-  ui.KiaraDuel.open("B2");
-  eq([S.level, goCalls], ["B2", []],
-    "deep link on the login screen preselects B2 without bypassing the gate");
-  curScr.id = "scr-home";
-  ui.KiaraDuel.open("B2");
-  eq(goCalls, ["duel"], "same link routes to duel once past the gate");
+  /* duel disabled for now: open/deep-link is a no-op, code kept */
+  S.view = "question"; goCalls.length = 0;
+  ui.KiaraDuel.open("c1"); ui.KiaraDuel.open();
+  eq([S.view, goCalls], ["question", []], "duel disabled: open/deep-link does nothing");
+  eq(read("web/kiara-home.js").includes("kh-duel"), false, "duel disabled: no home entry");
 }
 
 console.log(fail ? `\n${fail}/${total} FAILURE(S)` : `\nall ok (${total})`);

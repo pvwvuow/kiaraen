@@ -93,10 +93,7 @@
       '<section class="kh-row" id="kh-review"><span class="tile soft">' + IC.phones + '</span>' +
         '<div class="meta"><b>مرور و اشتباهات</b><span id="kh-review-s"></span>' +
         '<div class="kh-bar"><i id="kh-review-bar"></i></div></div>' +
-        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>' +
-      '<section class="kh-row" id="kh-duel"><span class="tile">' + IC.medal + '</span>' +
-        '<div class="meta"><b>⚔️ دوئل لغت</b><span>۱۰ سؤال سرعتی با حریف یا ربات 🤖</span></div>' +
-        '<span class="chev">' + IC.chev + '</span></section>';
+        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>'';
     scr.appendChild(el);
     function on(id, fn) { var n = document.getElementById(id); if (n) n.addEventListener('click', fn); }
     on('kh-bell', function () { go('remind'); });
@@ -107,9 +104,6 @@
     on('kh-goal', function () { go('goal'); });
     on('kh-seeall', function () { go('words'); });
     on('kh-lesson', function () { go('learn'); });
-    on('kh-duel', function () {
-      if (window.KiaraDuel && KiaraDuel.open) KiaraDuel.open(); else go('duel');
-    });
     on('kh-review', function () {
       /* with mistakes standing, this row is the ONLY entry to the
          mistakes list/test that restores a ❌ tick — ordinary review
@@ -123,7 +117,7 @@
        own focus stop; Enter/Space only fires on the card itself) */
     [['kh-wotd', 'کلمه امروز، شروع یادگیری'], ['kh-flash', 'فلش‌کارت مرور'],
      ['kh-goal', 'هدف روزانه'], ['kh-lesson', 'ادامه یادگیری'],
-     ['kh-review', 'مرور و اشتباهات'], ['kh-duel', 'دوئل لغت'],
+     ['kh-review', 'مرور و اشتباهات'],
      ['kh-seeall', 'مشاهده همه مجموعه‌ها']].forEach(function (pair) {
       var n = document.getElementById(pair[0]);
       if (!n) return;
