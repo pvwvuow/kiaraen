@@ -95,58 +95,6 @@
     });
   }
 
-  var AVA_DEFAULT = 'kiara-avatar-default.png';
-  function avatarSrc() {
-    try {
-      var st = window.KL && KL._t && KL._t.state();
-      if (st && st.photo) return st.photo;
-    } catch (e) {}
-    return AVA_DEFAULT;
-  }
-  function syncMeAvatar() {
-    var src = avatarSrc();
-    $$('.nitem[data-scr="profile"] .nic img').forEach(function (im) {
-      im.classList.add('kp-me-ava');
-      if (im.getAttribute('src') !== src) im.src = src;
-    });
-  }
-  /* touch-pad sound: original synthesized game-UI pop (WebAudio, no
-     copied asset), respects the صداها setting */
-  var tapCtx = null, tapLast = 0;
-  function tapSound() {
-    try {
-      var st = window.KL && KL._t && KL._t.state();
-      if (st && st.set && !st.set.sound) return;
-      var now = Date.now(); if (now - tapLast < 45) return; tapLast = now;
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!tapCtx) tapCtx = new AC();
-      if (tapCtx.state === 'suspended') tapCtx.resume();
-      var t = tapCtx.currentTime;
-      var osc = tapCtx.createOscillator(), g = tapCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(620, t);
-      osc.frequency.exponentialRampToValueAtTime(240, t + .07);
-      g.gain.setValueAtTime(.12, t);
-      g.gain.exponentialRampToValueAtTime(.001, t + .09);
-      osc.connect(g); g.connect(tapCtx.destination);
-      osc.start(t); osc.stop(t + .1);
-      var osc2 = tapCtx.createOscillator(), g2 = tapCtx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(1240, t);
-      osc2.frequency.exponentialRampToValueAtTime(880, t + .05);
-      g2.gain.setValueAtTime(.05, t);
-      g2.gain.exponentialRampToValueAtTime(.001, t + .06);
-      osc2.connect(g2); g2.connect(tapCtx.destination);
-      osc2.start(t); osc2.stop(t + .07);
-    } catch (e) {}
-  }
-  document.addEventListener('pointerdown', function (e) {
-    if (e.target && e.target.closest &&
-        e.target.closest('button,[role="button"],.nitem,.kp-row,.kp-coll,.clcard'))
-      tapSound();
-  }, true);
-
   /* ── learn / review: stacked flashcard, new composition ── */
   function buildFlash(id, o) {
     var el = overlay(id); if (!el) return;
@@ -156,7 +104,7 @@
       '<div class="kp-flash-meta"><span class="kp-pill" data-pill>' + clay(o.pillIcon) +
         '<span data-pill-t></span></span></div>' +
       '<div data-main>' +
-        '<div class="kp-stack"><div class="kp-undercard" data-under aria-hidden="true"><div class="kp-word" data-under-word></div><div class="kp-phon" data-under-phon></div><div class="rule"></div><div class="kp-hint">' + esc(o.hint) + '</div><span class="kp-say kp-say-ghost">' + clay('speaker') + '</span></div><div class="kp-flash" data-card tabindex="0" role="button" aria-pressed="false" aria-label="نمایش معنی واژه">' +
+        '<div class="kp-stack"><div class="kp-undercard" data-under aria-hidden="true"><span data-under-label></span><b data-under-word></b></div><div class="kp-flash" data-card tabindex="0" role="button" aria-pressed="false" aria-label="نمایش معنی واژه">' +
           '<span class="kp-pill lvl" data-lvl style="display:none"></span>' +
           (o.bookmark ? '<button class="kp-bm" data-bm aria-label="ذخیره">' +
             clay('bookmark') + '</button>' : '') +
@@ -199,30 +147,31 @@
     var scr = document.getElementById('scr-' + id);
     var cardEl = $('[data-card]', el);
     var suppressFlip = false;
-    function slideAnim(dir) {
-      /* the incoming card rises from the centre of the stack (it was
-         already visible behind the thrown card) — never slides in
-         from the side (Mohammad 2026-12-29) */
+    /* Next card rises ONCE from the centre of the stack — the pose the
+       under-card was already revealed in (Mohammad 2026-12-29). The old
+       slide-from-side + a second _sync resetting the under-card with a
+       transition made it come up, sink back, and come up again.
+       Guard: a second trigger while rising must not restart it. */
+    var rising = false;
+    function riseAnim() {
+      if (rising) return;
+      rising = true;
       cardEl.classList.remove('kp-rise');
       void cardEl.offsetWidth;
       cardEl.classList.add('kp-rise');
-      setTimeout(function () { cardEl.classList.remove('kp-rise'); }, 300);
+      setTimeout(function () {
+        cardEl.classList.remove('kp-rise'); rising = false;
+      }, 300);
     }
-    function navState() {
-      if (!window.KIARA) return null;
-      var fn = o.navKind === 'review' ? KIARA.reviewNavState : KIARA.learnNavState;
-      return fn ? fn() : null;
-    }
-    function flipCard() {
-      var card = document.getElementById(o.cardId);
-      if (!card) return;
-      card.dataset.manualFlip = '1';
-      card.classList.toggle('flip');
+    function advance(then) {
+      /* swap content BEFORE animating: animating first and letting the
+         MutationObserver sync mid-flight looked like a page reload */
+      then();
       if (el._sync) el._sync();
+      riseAnim();
     }
     function goPrev() {
-      var fn = window.KIARA && (o.navKind === 'review' ? KIARA.reviewPrev : KIARA.learnPrev);
-      if (fn && fn()) { slideAnim(-1); if (el._sync) el._sync(); }
+      if (window.KIARA && KIARA.learnPrev) advance(function () { KIARA.learnPrev(); });
     }
     function goNext() {
       /* same double-tap lock as بلدم/بلد نیستم: a second tap landing on
@@ -230,33 +179,30 @@
       if (!tapGuard()) return;
       /* browsing forward over already-graded cards never re-grades;
          at the frontier «بعدی» is the «بلدم» advance */
-      var browse = window.KIARA && (o.navKind === 'review' ? KIARA.reviewNextBrowse : KIARA.learnNextBrowse);
-      if (browse && browse()) {
-        slideAnim(1); if (el._sync) el._sync(); return;
+      if (window.KIARA && KIARA.learnNextBrowse && KIARA.learnNextBrowse()) {
+        if (el._sync) el._sync(); riseAnim(); return;
       }
-      clickEl(document.getElementById(o.okId));
-      slideAnim(1); if (el._sync) el._sync();
+      advance(function () { clickEl(document.getElementById(o.okId)); });
     }
-    cardEl.addEventListener('click', function (e) {
+    cardEl.addEventListener('click', function () {
       if (suppressFlip) { suppressFlip = false; return; }
-      if (e.target.closest('button')) return;
-      flipCard();
+      clickEl(document.getElementById(o.cardId));
     });
     cardEl.addEventListener('keydown', function (e) {
       if (e.target !== this) return;
       if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault(); flipCard();
+        e.preventDefault(); clickEl(document.getElementById(o.cardId));
       } else if (o.nav && e.key === 'ArrowRight') { e.preventDefault(); goNext(); }
       else if (o.nav && e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
     });
     if (o.nav) {
       /* slide/swipe: drag follows the finger, release past the
          threshold changes card (right = next, left = previous (Mohammad 2026-12-27)) */
-      var dragX = null, dragY = null, dragDx = 0, dragT = 0, dragMoved = false;
+      var dragX = null, dragY = null, dragDx = 0;
       var under = $('[data-under]', el);
       function peek(dx) {
         if (!under) return;
-        var ns = navState();
+        var ns = (window.KIARA && KIARA.learnNavState) ? KIARA.learnNavState() : null;
         var next = dx > 0;
         var ok = ns && !ns.done && (next ? ns.index < ns.total - 1 : ns.index > 0);
         var prog = Math.min(1, Math.abs(dx) / 140);
@@ -268,10 +214,10 @@
         under.style.opacity = ok ? '1' : '0';
         under.style.transform = 'translateY(' + (10 - prog * 10) + 'px) scale(' +
           (.96 + prog * .04) + ')';
+        var lab = $('[data-under-label]', under);
+        if (lab) lab.textContent = ok ? (next ? 'کارت بعدی' : 'کارت قبلی') : '';
         var uw = $('[data-under-word]', under);
         if (uw) uw.textContent = ok ? (next ? (ns.nextWord || '') : (ns.prevWord || '')) : '';
-        var up = $('[data-under-phon]', under);
-        if (up) up.textContent = ok ? (next ? (ns.nextPhon || '') : (ns.prevPhon || '')) : '';
       }
       function peekOff() {
         if (!under) return;
@@ -280,14 +226,12 @@
       }
       cardEl.addEventListener('pointerdown', function (e) {
         if (e.target.closest('button')) return;
-        dragX = e.clientX; dragY = e.clientY; dragDx = 0; dragT = Date.now();
-        dragMoved = false; el._dragging = true;
+        dragX = e.clientX; dragY = e.clientY; dragDx = 0; el._dragging = true;
         try { cardEl.setPointerCapture(e.pointerId); } catch (err) {}
       });
       cardEl.addEventListener('pointermove', function (e) {
         if (dragX == null) return;
         dragDx = e.clientX - dragX;
-        if (Math.abs(dragDx) > 10 || Math.abs(e.clientY - dragY) > 10) dragMoved = true;
         if (Math.abs(dragDx) > Math.abs(e.clientY - dragY) && Math.abs(dragDx) > 8) {
           cardEl.style.transform = 'translateX(' + dragDx + 'px) rotate(' +
             (dragDx / 28) + 'deg)';
@@ -295,19 +239,9 @@
           peek(dragDx);
         }
       });
-      function endDrag(e) {
+      function endDrag() {
         if (dragX == null) return;
-        var dx = dragDx, wasTap = !dragMoved && Date.now() - dragT < 600;
-        dragX = null; dragDx = 0; el._dragging = false;
-        if (wasTap && e && e.type === 'pointerup' &&
-            !(e.target && e.target.closest && e.target.closest('button'))) {
-          /* tap = flip, handled here on pointerup so pointer capture /
-             a few px of finger drift can never swallow it; the click
-             that follows is suppressed */
-          suppressFlip = true;
-          flipCard();
-          return;
-        }
+        var dx = dragDx; dragX = null; dragDx = 0; el._dragging = false;
         if (Math.abs(dx) >= 55) {
           /* throw the card out the way it was dragged; the card behind
              is already revealed, then the real next/prev takes its place */
@@ -319,9 +253,15 @@
           setTimeout(function () {
             cardEl.style.transition = 'none';
             cardEl.style.transform = '';
+            /* no peekOff() here: its extra _sync reset the revealed
+               under-card with a transition (the sink-back glitch);
+               goNext/goPrev already sync + rise exactly once */
+            if (under) under.style.transition = 'none';
             if (dir > 0) goNext(); else goPrev();
-            peekOff();
-            requestAnimationFrame(function () { cardEl.style.transition = ''; });
+            requestAnimationFrame(function () {
+              cardEl.style.transition = '';
+              if (under) under.style.transition = '';
+            });
           }, 185);
         } else {
           cardEl.style.transition = 'transform .22s ease';
@@ -360,10 +300,10 @@
       lastTap = now; return true;
     }
     $('[data-ok]', el).addEventListener('click', function () {
-      if (tapGuard()){clickEl(document.getElementById(o.okId));slideAnim(1);if(el._sync)el._sync();}
+      if (tapGuard()) advance(function () { clickEl(document.getElementById(o.okId)); });
     });
     $('[data-later]', el).addEventListener('click', function () {
-      if (tapGuard()){clickEl(document.getElementById(o.laterId));slideAnim(1);if(el._sync)el._sync();}
+      if (tapGuard()) advance(function () { clickEl(document.getElementById(o.laterId)); });
     });
     $('[data-done-a]', el).addEventListener('click', function () {
       clickEl(document.getElementById(o.doneAId));
@@ -402,8 +342,8 @@
         segs.children[i].className = d.classList.contains('on') ? 'on' : '';
       });
       if (o.count) setText(el, '[data-count]', txt(document.getElementById('r-count')));
-      if (o.nav && navState()) {
-        var ns = navState();
+      if (o.nav && window.KIARA && KIARA.learnNavState) {
+        var ns = KIARA.learnNavState();
         setText(el, '[data-navcount]',
           'کارت ' + fa(Math.min(ns.index + 1, ns.total)) + ' از ' + fa(ns.total));
         $$('[data-prev]', el).forEach(function (b) {
@@ -413,11 +353,12 @@
         if (nb) nb.disabled = !!ns.done;
       }
       var under=$('[data-under]',el);
-      if(under&&o.nav&&navState()&&!el._dragging){var ns2=navState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+      if(under&&o.nav&&window.KIARA&&KIARA.learnNavState&&!el._dragging){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+        under.style.transition='none'; /* rest pose is behind the card: never animate into it */
         under.style.opacity=(hasNext||hasPrev)?'1':'0';
         under.style.transform='translateY(10px) scale(.96)';
-        var uw2=$('[data-under-word]',under); if(uw2)uw2.textContent=hasNext?(ns2.nextWord||''):(ns2.prevWord||'');
-        var up2=$('[data-under-phon]',under); if(up2)up2.textContent=hasNext?(ns2.nextPhon||''):(ns2.prevPhon||'');}
+        var ul=$('[data-under-label]',under); if(ul)ul.textContent=hasNext?'کارت بعدی':'کارت قبلی';
+        var uw2=$('[data-under-word]',under); if(uw2)uw2.textContent=hasNext?(ns2.nextWord||''):(ns2.prevWord||'');}
       var done = o.doneId && document.getElementById(o.doneId);
       var isDone = !!(done && done.classList.contains('on'));
       $('[data-main]', el).style.display = isDone ? 'none' : '';
@@ -458,7 +399,7 @@
   function buildReview() {
     buildFlash('review', {
       title: 'مرور روزانه', sub: 'تکرار فاصله‌دار، بدون فراموشی', icon: 'cards',
-      pillIcon: 'calendar', bookmark: false, count: true, nav: true, navKind: 'review',
+      pillIcon: 'calendar', bookmark: false, count: true,
       hint: 'معنی یادته؟ لمس کن!', ok: 'مرور شد', okIcon: 'check',
       later: 'یادم نیست', laterIcon: 'moon', doneA: 'آزمون سریع', doneB: 'خانه',
       cardId: 'r-fcard', wordId: 'r-word', phonId: 'r-phon', meanId: 'r-mean',
@@ -825,9 +766,11 @@
         clay('plane') + '</span><div style="flex:1;min-width:0">' +
         '<h2 data-t></h2><p data-desc></p><div class="kp-bar"><i data-bar></i></div>' +
         '<div class="prog" data-prog></div></div></section>' +
-      /* بلندخوانی/تمرین تلفظ/فلش‌کارت chips removed (Mohammad
-         2026-12-29): duplicates of the speaker buttons + شروع یادگیری
-         play button below, which stays the one entry point */
+      '<div class="kp-chips">' +
+        '<button class="kp-chip" data-chip="0">' + clay('speaker') + 'بلندخوانی</button>' +
+        '<button class="kp-chip" data-chip="1">' + clay('headphones') + 'تمرین تلفظ</button>' +
+        '<button class="kp-chip" data-chip="2">' + clay('cards') + 'فلش‌کارت</button>' +
+      '</div>' +
       '<div class="kp-sec"><h2>واژه‌های مجموعه</h2><span class="kp-pill" data-count></span></div>' +
       '<div class="kp-topic-tools"><div class="kp-search kp-topic-search">' + clay('search') +
         '<input data-topic-q type="search" placeholder="جست‌وجو در این مجموعه…" aria-label="جست‌وجو در واژه‌های مجموعه"></div>' +
@@ -850,6 +793,7 @@
     /* practice chips do real work (they used to toast «به‌زودی»):
        0 بلندخوانی = read the first words aloud, 1 تمرین تلفظ = say one
        word at a time to repeat, 2 فلش‌کارت = start the collection */
+    var pronIdx = 0;
     /* long collections: search + level filter + 30/page instead of an
        endless scroll; every word stays reachable, none truncated away */
     var tQ = '', tFilter = 'همه', tPage = 0, tTitleSeen = null, PAGE = 30;
@@ -903,6 +847,30 @@
       return $$('#t-list .tw b').map(function (n) { return txt(n); })
         .filter(Boolean);
     }
+    $$('[data-chip]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var mode = +b.getAttribute('data-chip');
+        var ws = topicWords();
+        if (mode === 2 || !ws.length) {
+          clickEl(document.getElementById('t-start')); return;
+        }
+        if (!window.KL || !KL.say) return;
+        if (mode === 0) {
+          /* queued speech: timed KL.say calls cancelled each other and
+             kept talking after leaving the topic screen */
+          window.__kiaraReadAloud = true;
+          var readN = Math.min(5, ws.length);
+          if (KL.sayQueue) KL.sayQueue(ws.slice(0, readN));
+          else KL.say(ws[0]);
+          if (window.KIARA && KIARA.toast)
+            KIARA.toast('دارم ' + fa(readN) + ' واژه‌ی اول رو بلند می‌خونم؛ گوش کن');
+        } else {
+          KL.say(ws[pronIdx % ws.length]); pronIdx++;
+          if (window.KIARA && KIARA.toast)
+            KIARA.toast('گوش کن و بلند تکرار کن؛ دوباره بزن تا واژه‌ی بعدی');
+        }
+      });
+    });
     $('[data-start]', el).addEventListener('click', function () {
       clickEl(document.getElementById('t-start'));
     });
@@ -1196,9 +1164,9 @@
         pos = 'جلد ' + fa(li.book) + ' · یونیت ' + fa(li.unit);
       } catch (e) {}
       setText(el, '[data-sub]', [lvl, pos].filter(Boolean).join(' · '));
-      var ava = $('#scr-profile .pava');
       var img = $('[data-ava]', el);
-      var src = avatarSrc();
+      var src = (window.KL && KL.avatarSrc) ? KL.avatarSrc()
+        : 'kiara-avatar-default.png';
       if (img.getAttribute('src') !== src) img.src = src;
       setText(el, '[data-learned]', txt($('#scr-profile .stat-r b')) || '۰');
       setText(el, '[data-streak]', txt($('#scr-profile .stat-l b')) || '۰');
@@ -1233,11 +1201,9 @@
       top('ویرایش پروفایل', 'پروفایلت را به‌روز کن', 'pencil') +
       '<section class="kp-card kp-ava-pick">' +
         '<div class="big"><img data-ava alt="" draggable="false"></div>' +
-        '<div class="kp-ava-actions">' +
-          '<button class="kp-btn" data-ava-upload>' + clay('plus') + 'آپلود عکس</button>' +
-          '<button class="kp-btn alt" data-ava-remove>حذف عکس</button></div>' +
-        '<div class="kp-ava-note">حداکثر حجم عکس: ۱ مگابایت</div>' +
-        '<input type="file" accept="image/*" data-ava-file hidden></section>' +
+        '<button class="kp-btn" data-upload>آپلود عکس</button>' +
+        '<button class="kp-btn alt" data-delphoto style="display:none">حذف عکس</button>' +
+        '<input type="file" accept="image/*" data-photo-input hidden></section>' +
       '<div class="kp-sec"><h2>مشخصات</h2></div>' +
       '<section class="kp-card kp-form">' +
         '<div class="kp-field"><label for="e-name">نام نمایشی</label><span data-name-slot></span></div>' +
@@ -1250,6 +1216,44 @@
       '<div class="kp-sticky"><button class="kp-btn" data-save>' + clay('check') +
         'ذخیره تغییرات</button></div>';
     wireTop(el);
+    var photoInput = $('[data-photo-input]', el);
+    $('[data-upload]', el).addEventListener('click', function () {
+      photoInput.value = ''; /* same file twice must still fire change */
+      photoInput.click();
+    });
+    $('[data-delphoto]', el).addEventListener('click', function () {
+      if (window.KL && KL.setPhoto) KL.setPhoto('');
+      if (el._sync) el._sync();
+    });
+    photoInput.addEventListener('change', function () {
+      var f = photoInput.files && photoInput.files[0];
+      if (!f) return;
+      if (f.size > 1048576) { /* 1 MB cap (Mohammad 2026-12-29) */
+        if (window.KL && KL.toast) KL.toast('حجم عکس باید حداکثر ۱ مگابایت باشد');
+        return;
+      }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var im = new Image();
+        im.onload = function () {
+          var scale = Math.min(1, 512 / Math.max(im.width, im.height));
+          var cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(im.width * scale));
+          cv.height = Math.max(1, Math.round(im.height * scale));
+          cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+          var url = cv.toDataURL('image/jpeg', 0.85);
+          if (window.KL && KL.setPhoto && KL.setPhoto(url)) {
+            if (KL.toast) KL.toast('عکس پروفایل ذخیره شد');
+          } else if (window.KL && KL.toast) KL.toast('ذخیره عکس نشد؛ دوباره تلاش کن');
+          if (el._sync) el._sync();
+        };
+        im.onerror = function () {
+          if (window.KL && KL.toast) KL.toast('این فایل عکس خوانا نیست');
+        };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    });
     var name = document.getElementById('e-name');
     var phone = document.getElementById('e-phone');
     if (name) $('[data-name-slot]', el).appendChild(name);
@@ -1257,50 +1261,14 @@
     $('[data-save]', el).addEventListener('click', function () {
       clickEl(document.getElementById('e-save'));
     });
-    var fileIn = $('[data-ava-file]', el);
-    $('[data-ava-upload]', el).addEventListener('click', function () {
-      if (fileIn) fileIn.click();
-    });
-    $('[data-ava-remove]', el).addEventListener('click', function () {
-      if (window.KL && KL.setPhoto) KL.setPhoto('');
-      if (el._sync) el._sync(); syncMeAvatar();
-    });
-    if (fileIn) fileIn.addEventListener('change', function () {
-      var f = fileIn.files && fileIn.files[0];
-      fileIn.value = '';
-      if (!f) return;
-      if (!/^image\//.test(f.type || '')) {
-        if (window.KIARA) KIARA.toast('فقط فایل عکس می‌شه انتخاب کرد'); return;
-      }
-      if (f.size > 1048576) {
-        if (window.KIARA) KIARA.toast('حجم عکس بیشتر از ۱ مگابایته؛ یه عکس سبک‌تر انتخاب کن');
-        return;
-      }
-      var rd = new FileReader();
-      rd.onload = function () {
-        var img = new Image();
-        img.onload = function () {
-          /* downscale to <=512px so storage/sync stay light */
-          var scale = Math.min(1, 512 / Math.max(img.width, img.height));
-          var cv = document.createElement('canvas');
-          cv.width = Math.max(1, Math.round(img.width * scale));
-          cv.height = Math.max(1, Math.round(img.height * scale));
-          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-          var url = cv.toDataURL('image/jpeg', .85);
-          if (window.KL && KL.setPhoto) KL.setPhoto(url);
-          if (el._sync) el._sync(); syncMeAvatar();
-          if (window.KIARA) KIARA.toast('عکس پروفایل عوض شد ✅');
-        };
-        img.src = rd.result;
-      };
-      rd.readAsDataURL(f);
-    });
     el._sync = function () {
       var img = $('[data-ava]', el);
-      var src = avatarSrc();
+      var src = (window.KL && KL.avatarSrc) ? KL.avatarSrc()
+        : 'kiara-avatar-default.png';
       if (img.getAttribute('src') !== src) img.src = src;
-      var rm = $('[data-ava-remove]', el);
-      if (rm) rm.style.display = src === AVA_DEFAULT ? 'none' : '';
+      var del = $('[data-delphoto]', el);
+      if (del) del.style.display =
+        (window.KL && KL.hasPhoto && KL.hasPhoto()) ? '' : 'none';
       setText(el, '[data-lvl]', txt($('#scr-edit .elev .mtxt b')) || 'مسیر پیشرفت');
       setText(el, '[data-lvl-sub]', txt($('#scr-edit .elev .mtxt span')));
       setText(el, '[data-lvl-val]', txt($('#scr-edit .elev .lvl b')));
@@ -1490,7 +1458,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.18';
+  var FALLBACK_VERSION = '0.10.19';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1911,7 +1879,7 @@
     function openBot() {
       /* window.open('_blank') is dead in the Android WebView (no window
          creation); the native bridge opens the real browser/Telegram */
-      var url = 'https://t.me/kiaraENbot';
+      var url = 'https://t.me/kiaraENbot?start=support'; /* deep-link straight into bot support */
       if (window.KiaraNative && KiaraNative.openExternal) {
         try { KiaraNative.openExternal(url); return; } catch (e) {}
       }
@@ -1999,7 +1967,6 @@
     });
   }
   function sync() {
-    syncMeAvatar();
     if (window.__kiaraReadAloud) {
       var onScr = $('.scr.on');
       if (!onScr || onScr.id !== 'scr-topic') {

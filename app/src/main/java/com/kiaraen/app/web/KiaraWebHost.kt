@@ -16,6 +16,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -90,6 +92,18 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     private val backupLock = Any()
     private val reminderMutex = Mutex()
     private val permissionCallbacks = mutableListOf<(Boolean) -> Unit>()
+    // Pending <input type=file> callback from the page (profile photo).
+    // Without a WebChromeClient.onShowFileChooser the WebView silently
+    // ignores the tap — Mohammad: «دکمه upload رو میزنم چیزی کار نمیکنه».
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private val photoPickerLauncher =
+        activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            val cb = fileChooserCallback
+            fileChooserCallback = null
+            // null uri = user cancelled: must still answer, or the input
+            // stays dead for every later tap
+            cb?.onReceiveValue(uri?.let { arrayOf(it) })
+        }
     private val prefs by lazy { AppPrefs(activity.applicationContext) }
 
     // must be registered while the activity is being created
@@ -123,7 +137,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
-            allowContentAccess = false
+            allowContentAccess = true // photo picker returns content:// uris the page must read
             allowFileAccess = false // android_asset pages still load
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
@@ -135,6 +149,24 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         wv.isLongClickable = false
         wv.setOnLongClickListener { true }
         wv.addJavascriptInterface(Bridge(), "KiaraNative")
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams,
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null) // supersede a stale request
+                fileChooserCallback = callback
+                return try {
+                    photoPickerLauncher.launch("image/*")
+                    true
+                } catch (t: Throwable) {
+                    fileChooserCallback = null
+                    callback.onReceiveValue(null)
+                    false
+                }
+            }
+        }
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
@@ -203,7 +235,8 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         // Loading splash over the WebView until the page is ready: cold
         // start used to show a blank cream screen while the page parsed.
         // Same picture as the system splash + CSS splash (yellow + Kiara
-        // head disc), so the three hand over without a flash. Failsafe
+        // head, NO white disc — Mohammad 2026-12-29), so the three hand
+        // over without a flash or a size jump. Failsafe
         // removal in case onPageFinished never arrives.
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -307,6 +340,8 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                     splash = null
                     TtsPlayer.onSpeechFailed = null
                     permissionCallbacks.clear()
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = null
                     val view = webView
                     webView = null
                     runCatching {

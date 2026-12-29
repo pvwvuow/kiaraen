@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.18';
+  var APP_VERSION = '0.10.19';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1500,6 +1500,8 @@
         e.preventDefault();
         if (b.disabled) return;
         busy(b, true);
+        /* browser opens for Google; clear on return/failure so the button
+           never stays spinning if the user comes back without signing in */
         var clear = function () { busy(b, false); };
         signInGoogle().then(function () { setTimeout(clear, 4000); })
           .catch(function () { clear(); tgStatus('ورود با گوگل هنوز فعال نشده.'); });

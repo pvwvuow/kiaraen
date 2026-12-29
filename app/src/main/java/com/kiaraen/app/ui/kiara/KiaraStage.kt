@@ -561,6 +561,8 @@ fun LoadingStage(icon: Int, text: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(12.dp))
             Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Muted)
             Spacer(Modifier.height(10.dp))
+            // animated loading dots (Mohammad 2026-12-29): each dot pulses
+            // in turn so every loading stage visibly moves
             val pulse = rememberInfiniteTransition(label = "loading-dots")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(3) { i ->

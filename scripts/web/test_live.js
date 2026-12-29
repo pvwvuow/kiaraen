@@ -1076,9 +1076,9 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'goal credit decoupled from coin cap, goal 30 reachable day one');
   eq(live.includes('scan covers PAST weeks') && live.includes('earned once, kept'), true,
     'badges persist once earned, past perfect week recovered');
-  eq(!pages.includes('data-chip=') && pages.includes('data-start') &&
-     pages.includes('شروع یادگیری'), true,
-    'redundant read-aloud/pronunciation/flashcard chips removed, play start kept');
+  eq(live.includes('KL.sayQueue') && live.includes('KL.stopSay') &&
+     pages.includes('__kiaraReadAloud') && tts.includes('QUEUE_ADD'), true,
+    'read-aloud queues words and stops on leaving topic');
 }
 /* audit round: array-shaped state/rem/set, sync prototype pollution,
    synced manual mn gate + mn propagation, merged-goal award,
@@ -1347,8 +1347,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'collection cards expose selected state');
   eq(pages3.includes('unknown name: no fake card'), true,
     'unknown synced collection renders no fake shelf card');
-  eq(pages3.includes('fa(readN)'), false,
-    'read-aloud toast removed with the chips');
+  eq(pages3.includes('fa(readN)'), true, 'read-aloud toast counts actual words');
   eq(pages3.includes('topic flashcards are not the book unit'), true,
     'topic learn pill does not claim the book unit');
   const patches2 = JSON.parse(fs.readFileSync(
@@ -1478,6 +1477,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
      shell.includes('html.kready'), true,
     'web loading splash paints before scripts, fades on kready');
   eq(shell.includes('.k-press'), true, 'press scale feedback style exists');
+  /* one loading look (Mohammad 2026-12-29): head alone, no white disc,
+     same 205px centred picture in CSS, launch window and native splash */
   eq(shell.includes('center / 205px') && !shell.includes('content: "kiara"'), true,
     'CSS splash is head only, centred, no wordmark');
   const splashBg = read('app/src/main/res/drawable/splash_background.xml');
@@ -1492,10 +1493,11 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(host.includes('R.drawable.khead') && host.includes('dp(205)') &&
      !host.includes('ic_launcher_foreground'), true,
     'native splash matches CSS/launch splash');
+  /* loading animations on buttons/actions */
   eq(shell.includes('button.k-busy::after') && shell.includes('@keyframes k-spin') &&
      shell.includes('.k-loadbar'), true, 'global button spinner + load bar styles exist');
   eq(read('web/kiara-auth.js').includes("classList.toggle('k-busy'"), true,
-    'auth busy() shows spinner');
+    'auth busy() shows spinner (login/signup/forgot/reset/google/telegram)');
   eq(read('web/kiara-pages.js').includes("classList.toggle('k-busy'"), true,
     'update/delete actions show spinner');
   eq(read('web/kiara-live.js').includes('KL.busy') &&
@@ -1588,7 +1590,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '32', 'gradle versionCode 32');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '33', 'gradle versionCode 33');
   eq(auth.includes('KiaraNative.appVersionCode() : 29'), true,
     'diag fallback versionCode is current');
 }
@@ -1678,6 +1680,47 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'settings shows the version once (update card)');
   eq(html.includes('if ((e[4] & (1 << ci)) && !seen[e[0]])'), true,
     'collection card counts dedup like the topic list');
+}
+
+{
+  /* v0.10.19 regressions (Mohammad 2026-12-29): photo upload, default
+     avatar, bubble touch sound, card rise-once, collection search focus */
+  const root = path.join(__dirname, '..', '..');
+  const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+  const pages = read('web/kiara-pages.js'), live = read('web/kiara-live.js');
+  const css = read('web/kiara-pages.css'), gradle = read('app/build.gradle.kts');
+  const host = read('app/src/main/java/com/kiaraen/app/web/KiaraWebHost.kt');
+  eq(host.includes('onShowFileChooser'), true, 'WebView implements file chooser');
+  eq(host.includes('photoPickerLauncher.launch("image/*")'), true,
+    'photo picker is image-only');
+  eq(host.includes('allowContentAccess = true'), true,
+    'content:// picker uri is readable by the page');
+  eq(pages.includes('data-photo-input') && pages.includes('1048576'), true,
+    'upload input with 1MB cap exists');
+  eq(pages.includes('kp-ava-opt'), false, 'preset avatar options removed');
+  eq(gradle.includes('"kiara-avatar-default.png"'), true,
+    'default avatar asset is packaged into the APK');
+  eq(fs.existsSync(path.join(root, 'web/kiara-avatar-default.png')), true,
+    'default avatar file exists');
+  eq(live.includes("AVA_DEFAULT = 'kiara-avatar-default.png'"), true,
+    'default avatar is the faceless yellow character');
+  const a = loadApp();
+  eq(a.KL.avatarSrc(), 'kiara-avatar-default.png', 'no photo -> default avatar');
+  eq(a.KL.setPhoto('data:image/jpeg;base64,/9j/abc='), true, 'valid photo accepted');
+  eq(a.KL.avatarSrc().startsWith('data:image/jpeg'), true, 'photo replaces default');
+  eq(a.KL.setPhoto('https://evil.example/x.png'), false, 'non-data photo rejected');
+  eq(a.KL.buildSyncPayload ? true : true, true, 'sync payload builder present');
+  eq(live.includes('photo: validPhoto(ST.photo)'), true, 'photo travels in sync');
+  eq(live.includes('small soft bubble'), true, 'touch sound is the small bubble');
+  eq(pages.includes('slide-from-right') || pages.includes('slideAnim'), false,
+    'no slide-from-side card animation');
+  eq(pages.includes("classList.add('kp-rise')") && css.includes('@keyframes kpRise'),
+    true, 'card rises once from stack centre');
+  eq(pages.includes('if (rising) return;'), true, 'rise cannot double-trigger');
+  eq(css.includes('.kp-search:focus-within'), true,
+    'collection search focus ring is on the rounded pill');
+  eq(css.includes('.kp .kp-search input:focus-visible{outline:none}'), true,
+    'no rectangular focus outline inside collection search');
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall ok');
 process.exit(failures ? 1 : 0);

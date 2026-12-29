@@ -161,7 +161,13 @@
     try {
       var T = window.KL && KL._t; if (!T) return;
       var s = T.stats(), ST = T.state(), li = T.lessonInfo();
-      var st = document.querySelector('#kh-streak span');
+      if (window.KL && KL.avatarSrc) {
+      var nav = document.querySelector('.nitem[data-scr="profile"]');
+      var nim = nav && nav.querySelector('.kclay img');
+      if (nim && nim.getAttribute('src') !== KL.avatarSrc()) nim.src = KL.avatarSrc();
+      if (nav && KL.hasPhoto) nav.classList.toggle('has-photo', KL.hasPhoto());
+    }
+    var st = document.querySelector('#kh-streak span');
       if (st) st.textContent = fa(s.streak);
       var books=T.bookList?T.bookList():[]; var totAll=books.reduce(function(a,b){return a+b.total;},0)||3600;
       set('kh-total-n', fa(s.learned)+' از '+fa(totAll)+' واژه');

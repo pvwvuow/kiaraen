@@ -40,6 +40,10 @@ body:has(#scr-forgot.on) .navlift, body:has(#scr-reset.on) .navlift { display: n
    kiara-pages add html.kready once the app is built; the splash fades.
    Failsafe: if a script dies, the splash still fades itself out after
    7s instead of trapping the user behind it. */
+/* ONE loading look everywhere (Mohammad 2026-12-29): Kiara head alone on
+   vivid yellow, no white disc, no wordmark — identical size/position to
+   the launch window, Android 12+ splash and native splash (205px image =
+   ~190px visible head, centred), so cold start is a single still picture. */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: 9998; pointer-events: none;
   background: #FECE01 url("kiara-head.png") center / 205px auto no-repeat;
@@ -66,7 +70,11 @@ html:not(.kready) .stage {
 .k-press { scale: var(--k-press-scale, .95) !important; transition: scale .1s ease-out !important; }
 @media (prefers-reduced-motion: reduce) { .k-press { scale: none !important; } }
 
-/* loading animations: buttons / actions (Mohammad 2026-12-29) */
+/* ── loading animations: buttons / actions (Mohammad 2026-12-29) ──
+   One spinner for every async action: login, signup, Google/Telegram,
+   update check/download, delete account, sync and primary buttons.
+   .k-busy is set by kiara-auth busy(), kiara-pages setBusy/delete and the
+   global primary-button pulse in kiara-live.js. */
 button.k-busy, [role="button"].k-busy {
   position: relative !important; pointer-events: none !important;
   opacity: .78 !important;
@@ -81,6 +89,7 @@ html.kdark button.k-busy::after, html.kdark [role="button"].k-busy::after {
   border-color: rgba(245,239,226,.25); border-top-color: #FECE01;
 }
 @keyframes k-spin { to { transform: rotate(360deg); } }
+/* slim top load bar flashed on primary actions / screen changes */
 .k-loadbar {
   position: fixed; top: 0; left: 0; height: 5px; width: 0; z-index: 10000;
   background: #29261F; border-radius: 0 99px 99px 0; opacity: 0;

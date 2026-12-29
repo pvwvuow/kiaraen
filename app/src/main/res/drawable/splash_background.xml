@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Launch window (pre-Android-12 splash + window background until the
-     first frame): vivid yellow with the Kiara head disc centred — the
-     same picture the Android 12+ splash and the in-WebView loading
-     screen show, so cold start never flashes blank/white. -->
+     first frame): vivid yellow with the Kiara head centred, NO white disc
+     (Mohammad 2026-12-29: one loading look only — head without the white
+     circle). khead is the exact supplied head; the launcher foreground
+     has a white circle baked in and must not be used here. 205dp image =
+     ~190dp visible head, matching native + CSS splash. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/ic_launcher_background" />
     <item

@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.10.18"
+        versionCode = 33
+        versionName = "0.10.19"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -199,7 +199,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
         val end = html.lastIndexOf("</body>")
         html = if (end >= 0) html.substring(0, end) + tail + html.substring(end) else html + tail
         dest.resolve("index.html").writeText(html, Charsets.UTF_8)
-        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-mascot.webp", "kiara-head.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "privacy.html")) {
+        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-mascot.webp", "kiara-head.png", "kiara-avatar-default.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "privacy.html")) {
             val f = src.resolve(n)
             if (!f.isFile) throw GradleException("kiara web: shell file '$n' missing from web/")
             f.copyTo(dest.resolve(n), overwrite = true)
