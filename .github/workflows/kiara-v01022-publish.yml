@@ -42,6 +42,12 @@ jobs:
           edit('web/kiara-app.html',lambda s:s.replace('0.10.21','0.10.22').replace('۰.۱۰.۲۱','۰.۱۰.۲۲'))
           pathlib.Path('docs/releases/v0.10.22.md').parent.mkdir(parents=True,exist_ok=True)
           pathlib.Path('docs/releases/v0.10.22.md').write_text('- standard auth\n- Kiara head\n- Yektanet slot prep disabled\n')
+          for root in ['web','scripts','app/src']:
+           for p in pathlib.Path(root).rglob('*'):
+            if p.is_file() and p.suffix in {'.js','.mjs','.html','.css','.py','.json','.kt','.xml'}:
+             s=p.read_text(errors='ignore');t=s.replace('0.10.21','0.10.22').replace('۰.۱۰.۲۱','۰.۱۰.۲۲')
+             if root=='scripts': t='\n'.join((ln.replace('35','36') if 'versionCode' in ln else ln) for ln in t.split('\n'))
+             if t!=s: p.write_text(t)
           PYEOF
           grep -q 'versionName = "0.10.22"' app/build.gradle.kts
           grep -q 'versionCode = 36' app/build.gradle.kts
@@ -96,7 +102,7 @@ jobs:
           APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort | tail -1)
           "$AAPT" dump badging dist/kiaraen-v0.10.22-vc36.apk > /tmp/badging.txt
           grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
-          grep -q "versionName='0.10.21'" /tmp/badging.txt
+          grep -q "versionName='0.10.22'" /tmp/badging.txt
           grep -q "versionCode='36'" /tmp/badging.txt
           grep -q "application-icon" /tmp/badging.txt
           "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.22-vc36.apk | tee -a /tmp/verify.txt
