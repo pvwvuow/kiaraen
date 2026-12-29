@@ -478,6 +478,21 @@ jobs:
           assert '0.10.19' in s
           p.write_text(s.replace('0.10.19','0.10.20').replace('۰.۱۰.۱۹','۰.۱۰.۲۰'))
           PYEOF
+          python3 - <<'PYEOF'
+          import json, pathlib
+          p = pathlib.Path('web/patches.json')
+          d = json.loads(p.read_text())
+          for e in d:
+              if e.get('name') == 'screens-auth' and "'duel'" not in e['replace']:
+                  assert "'reset']" in e['replace']
+                  e['replace'] = e['replace'].replace("'reset']", "'reset','duel']")
+          if not any(e.get('name') == 'navmap-duel' for e in d):
+              d.append({"name": "navmap-duel", "find": "colls:'words', level:'words'};", "replace": "colls:'words', level:'words', duel:'home'};"})
+          p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n')
+          s = p.read_text()
+          assert "'duel'" in s and "duel:'home'" in s
+          PYEOF
+          grep -q "duel:'home'" web/patches.json
           grep -q 'versionName = "0.10.20"' app/build.gradle.kts
           grep -q 'versionCode = 34' app/build.gradle.kts
           grep -q 'data-photo-input' web/kiara-pages.js
