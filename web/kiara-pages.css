@@ -1069,7 +1069,8 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
 .kp-volume-open>.kp-search,.kp-volume-open>.kp-sec,.kp-volume-open>[data-shelf],
 .kp-volume-open>[data-discover],.kp-volume-open>.kp-saved,
 .kp-volume-open>[data-search-empty]{display:none!important}
-.kp-unit-actions{position:sticky;bottom:92px;z-index:20;margin-top:18px;
-  padding:12px 0 4px;background:linear-gradient(to top,var(--kp-bg) 88%,transparent)}
+/* start-reading sits at the TOP of the unit page, above the word list
+   (Mohammad 2026-12-29: sticky-at-the-end covered rows, wrong place) */
+.kp-unit-actions{margin:2px 0 16px}
 .kp-book{min-height:56px}
 .kforgot,.kresend{min-height:44px!important}

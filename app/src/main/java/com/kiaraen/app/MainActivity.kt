@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.kiaraen.app.core.AppContainer
 import com.kiaraen.app.ui.AppRoot
 import com.kiaraen.app.ui.theme.KiaraTheme
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.kiaraen.app.web.KiaraWebHost
 import io.github.jan.supabase.gotrue.handleDeeplinks
 
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         super.onCreate(savedInstanceState)
+        hideStatusBar()
         // The theme window background is the splash picture (yellow +
         // Kiara) for the launch window; once created, swap it to the
         // page colour so it never peeks out behind the running UI
@@ -125,6 +128,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Fullscreen (Mohammad 2026-12-29): the phone status bar (antenna,
+     * Wi-Fi, SIM) stays hidden; a swipe down from the top edge reveals
+     * it transiently over the app, then it hides itself again.
+     * Transient bars overlay, so the page layout never jumps.
+     */
+    private fun hideStatusBar() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Returning from the browser (OAuth) or a system dialog can
+        // leave the bar shown; re-hide whenever we regain focus.
+        if (hasFocus) hideStatusBar()
     }
 
     override fun onNewIntent(intent: Intent) {

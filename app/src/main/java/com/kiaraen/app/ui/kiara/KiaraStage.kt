@@ -1,6 +1,12 @@
 package com.kiaraen.app.ui.kiara
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -555,12 +561,23 @@ fun LoadingStage(icon: Int, text: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(12.dp))
             Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Muted)
             Spacer(Modifier.height(10.dp))
+            val pulse = rememberInfiniteTransition(label = "loading-dots")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(3) { i ->
+                    val s by pulse.animateFloat(
+                        initialValue = 0.65f,
+                        targetValue = 1.25f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(420, delayMillis = i * 140),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "dot-$i",
+                    )
                     Box(
                         Modifier
-                            .size(if (i == 1) 10.dp else 8.dp)
-                            .background(if (i == 1) Gold else TrackBrown, CircleShape),
+                            .size(9.dp)
+                            .graphicsLayer { scaleX = s; scaleY = s }
+                            .background(Gold, CircleShape),
                     )
                 }
             }

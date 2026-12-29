@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.15';
+  var APP_VERSION = '0.10.17';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1416,6 +1416,8 @@
   function busy(btn, on, label) {
     if (!btn) return;
     btn.disabled = !!on;
+    btn.classList.toggle('k-busy', !!on);
+    if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
     if (label) btn.textContent = on ? 'یه لحظه…' : label;
   }
   function showInfo(id, text) {
@@ -1496,11 +1498,22 @@
     $$('.k-google').forEach(function (b) {
       b.addEventListener('click', function (e) {
         e.preventDefault();
-        signInGoogle().catch(function () { tgStatus('ورود با گوگل هنوز فعال نشده.'); });
+        if (b.disabled) return;
+        busy(b, true);
+        var clear = function () { busy(b, false); };
+        signInGoogle().then(function () { setTimeout(clear, 4000); })
+          .catch(function () { clear(); tgStatus('ورود با گوگل هنوز فعال نشده.'); });
       });
     });
     $$('.k-telegram').forEach(function (b) {
-      b.addEventListener('click', function (e) { e.preventDefault(); signInTelegram('login'); });
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (b.disabled) return;
+        busy(b, true);
+        Promise.resolve(signInTelegram('login'))
+          .then(function () { busy(b, false); })
+          .catch(function () { busy(b, false); });
+      });
     });
     on('k-go-signup', function () { if (K) K.go('signup', false); });
     on('k-go-login', function () { if (K) K.go('login', false); });

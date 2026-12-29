@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -211,10 +212,10 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             isClickable = true // swallow taps meant for the not-yet-ready page
             addView(
                 ImageView(activity).apply {
-                    setImageResource(R.drawable.ic_launcher_foreground)
+                    setImageResource(R.drawable.khead)
                     contentDescription = null
                 },
-                FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER),
+                FrameLayout.LayoutParams(dp(205), dp(205), Gravity.CENTER),
             )
         }
         splash = splashView
@@ -391,6 +392,12 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = if (dark) SystemBarStyle.dark(bg) else SystemBarStyle.light(bg, bg),
         )
+        // Fullscreen stays: status bar hidden, swipe from top reveals it.
+        WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
         activity.lifecycleScope.launch { runCatching { prefs.setWebDark(dark) } }
     }
 

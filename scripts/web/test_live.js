@@ -1477,6 +1477,29 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
      shell.includes('html.kready'), true,
     'web loading splash paints before scripts, fades on kready');
   eq(shell.includes('.k-press'), true, 'press scale feedback style exists');
+  eq(shell.includes('center / 205px') && !shell.includes('content: "kiara"'), true,
+    'CSS splash is head only, centred, no wordmark');
+  const splashBg = read('app/src/main/res/drawable/splash_background.xml');
+  eq(splashBg.includes('@drawable/khead') && splashBg.includes('205dp') &&
+     !splashBg.includes('ic_launcher_foreground'), true,
+    'launch splash uses khead (no white disc), not launcher foreground');
+  eq(read('app/src/main/res/values-v31/themes.xml').includes('@drawable/splash_head'), true,
+    'Android 12+ splash uses splash_head (yellow, no white disc)');
+  eq(exists('app/src/main/res/drawable-nodpi/splash_head.png'), true,
+    'splash_head asset exists');
+  const host = read('app/src/main/java/com/kiaraen/app/web/KiaraWebHost.kt');
+  eq(host.includes('R.drawable.khead') && host.includes('dp(205)') &&
+     !host.includes('ic_launcher_foreground'), true,
+    'native splash matches CSS/launch splash');
+  eq(shell.includes('button.k-busy::after') && shell.includes('@keyframes k-spin') &&
+     shell.includes('.k-loadbar'), true, 'global button spinner + load bar styles exist');
+  eq(read('web/kiara-auth.js').includes("classList.toggle('k-busy'"), true,
+    'auth busy() shows spinner');
+  eq(read('web/kiara-pages.js').includes("classList.toggle('k-busy'"), true,
+    'update/delete actions show spinner');
+  eq(read('web/kiara-live.js').includes('KL.busy') &&
+     read('web/kiara-live.js').includes('k-loadbar'), true,
+    'primary buttons get loading pulse + load bar');
   const live = read('web/kiara-live.js');
   eq(live.includes("addEventListener('pointerdown'") && live.includes('AudioContext'),
     true, 'delegated press animation + WebAudio click pop');
@@ -1564,7 +1587,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '29', 'gradle versionCode 29');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '31', 'gradle versionCode 31');
   eq(auth.includes('KiaraNative.appVersionCode() : 29'), true,
     'diag fallback versionCode is current');
 }

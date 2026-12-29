@@ -192,19 +192,29 @@
         if (!under) return;
         var ns = (window.KIARA && KIARA.learnNavState) ? KIARA.learnNavState() : null;
         var next = dx > 0;
-        var ok = ns && !ns.done && (next ? ns.index < ns.total : ns.index > 0);
+        var ok = ns && !ns.done && (next ? ns.index < ns.total - 1 : ns.index > 0);
         var prog = Math.min(1, Math.abs(dx) / 140);
-        under.style.opacity = ok ? String(.25 + prog * .75) : '0';
-        under.style.transform = 'scale(' + (.94 + prog * .06) + ')';
+        /* the next card is really there behind the current one: full
+           opacity from the first pixel, growing from the stacked rest
+           pose to full size as the top card is thrown (Mohammad
+           2026-12-29). No transition: it follows the finger. */
+        under.style.transition = 'none';
+        under.style.opacity = ok ? '1' : '0';
+        under.style.transform = 'translateY(' + (10 - prog * 10) + 'px) scale(' +
+          (.96 + prog * .04) + ')';
         var lab = $('[data-under-label]', under);
         if (lab) lab.textContent = ok ? (next ? 'کارت بعدی' : 'کارت قبلی') : '';
         var uw = $('[data-under-word]', under);
         if (uw) uw.textContent = ok ? (next ? (ns.nextWord || '') : (ns.prevWord || '')) : '';
       }
-      function peekOff() { if (under) { under.style.opacity = '0'; } }
+      function peekOff() {
+        if (!under) return;
+        under.style.transition = '';
+        if (el._sync) el._sync(); /* back to the stacked rest pose */
+      }
       cardEl.addEventListener('pointerdown', function (e) {
         if (e.target.closest('button')) return;
-        dragX = e.clientX; dragY = e.clientY; dragDx = 0;
+        dragX = e.clientX; dragY = e.clientY; dragDx = 0; el._dragging = true;
         try { cardEl.setPointerCapture(e.pointerId); } catch (err) {}
       });
       cardEl.addEventListener('pointermove', function (e) {
@@ -219,14 +229,27 @@
       });
       function endDrag() {
         if (dragX == null) return;
-        var dx = dragDx; dragX = null; dragDx = 0;
-        cardEl.style.transition = 'transform .22s ease';
-        cardEl.style.transform = '';
-        peekOff();
-        setTimeout(function () { cardEl.style.transition = ''; }, 240);
+        var dx = dragDx; dragX = null; dragDx = 0; el._dragging = false;
         if (Math.abs(dx) >= 55) {
+          /* throw the card out the way it was dragged; the card behind
+             is already revealed, then the real next/prev takes its place */
           suppressFlip = true;
-          if (dx > 0) goNext(); else goPrev();
+          var dir = dx > 0 ? 1 : -1;
+          cardEl.style.transition = 'transform .18s ease-in';
+          cardEl.style.transform = 'translateX(' + (dir * 115) + '%) rotate(' +
+            (dir * 10) + 'deg)';
+          setTimeout(function () {
+            cardEl.style.transition = 'none';
+            cardEl.style.transform = '';
+            if (dir > 0) goNext(); else goPrev();
+            peekOff();
+            requestAnimationFrame(function () { cardEl.style.transition = ''; });
+          }, 185);
+        } else {
+          cardEl.style.transition = 'transform .22s ease';
+          cardEl.style.transform = '';
+          peekOff();
+          setTimeout(function () { cardEl.style.transition = ''; }, 240);
         }
       }
       cardEl.addEventListener('pointerup', endDrag);
@@ -312,8 +335,8 @@
         if (nb) nb.disabled = !!ns.done;
       }
       var under=$('[data-under]',el);
-      if(under&&o.nav&&window.KIARA&&KIARA.learnNavState){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
-        under.style.opacity=(hasNext||hasPrev)?'.55':'0';
+      if(under&&o.nav&&window.KIARA&&KIARA.learnNavState&&!el._dragging){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+        under.style.opacity=(hasNext||hasPrev)?'1':'0';
         under.style.transform='translateY(10px) scale(.96)';
         var ul=$('[data-under-label]',under); if(ul)ul.textContent=hasNext?'کارت بعدی':'کارت قبلی';
         var uw2=$('[data-under-word]',under); if(uw2)uw2.textContent=hasNext?(ns2.nextWord||''):(ns2.prevWord||'');}
@@ -589,19 +612,19 @@
         box.innerHTML =
           '<div class="kp-sec"><h2>لغت‌های یونیت' + (mark ? ' ' + mark : '') + '</h2>' +
           '<span class="kp-pill">' + fa(read) + '/' + fa(entries.length) + ' لغت</span></div>' +
-          entries.map(function (e) {
-            return '<div class="kp-row"><span class="meta"><b dir="ltr">' +
-              esc(e.lemma) + (st.w[e.lemma] ? ' ✅' : '') +
-              (st.m[e.lemma] ? ' 🩹' : '') + (st.bm[e.lemma] ? ' 🔖' : '') +
-              '</b><span>' + esc(e.fa) + '</span></span></div>';
-          }).join('') +
           '<div class="kp-btnrow kp-unit-actions">' +
           '<button class="kp-btn" data-unit-start>' + clay('play') +
           (read === entries.length ? '📖 لغت‌به‌لغت' : 'شروع خواندن') + '</button>' +
           (read === entries.length
             ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
               '🎯 آزمون یونیت</button>' : '') +
-          '</div>';
+          '</div>' +
+          entries.map(function (e) {
+            return '<div class="kp-row"><span class="meta"><b dir="ltr">' +
+              esc(e.lemma) + (st.w[e.lemma] ? ' ✅' : '') +
+              (st.m[e.lemma] ? ' 🩹' : '') + (st.bm[e.lemma] ? ' 🔖' : '') +
+              '</b><span>' + esc(e.fa) + '</span></span></div>';
+          }).join('');
       }
       $$('[data-book]', box).forEach(function (b) {
         b.addEventListener('click', function () {
@@ -1400,7 +1423,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.15';
+  var FALLBACK_VERSION = '0.10.17';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1434,6 +1457,10 @@
       busy = on;
       checkBtn.disabled = on;
       dlBtn.disabled = on;
+      checkBtn.classList.toggle('k-busy', !!on);
+      dlBtn.classList.toggle('k-busy', !!on);
+      if (on) { checkBtn.setAttribute('aria-busy', 'true'); dlBtn.setAttribute('aria-busy', 'true'); }
+      else { checkBtn.removeAttribute('aria-busy'); dlBtn.removeAttribute('aria-busy'); }
       if (label) checkBtn.lastChild.textContent = label;
     }
     function showRelease(rel) {
@@ -1659,13 +1686,13 @@
       openModal('حسابت حذف شود؟');
       $('[data-close]', mbody).addEventListener('click', closeModal);
       $('[data-confirm-delete]', mbody).addEventListener('click', function () {
-        var btn = this; btn.disabled = true; btn.textContent = 'در حال حذف…';
+        var btn = this; btn.disabled = true; btn.classList.add('k-busy'); btn.setAttribute('aria-busy', 'true'); btn.textContent = 'در حال حذف…';
         A.deleteAccount().then(function () {
           closeModal();
           if (window.KIARA) KIARA.toast('حسابت حذف شد؛ خداحافظ رفیق');
           setTimeout(function () { location.reload(); }, 900);
         }).catch(function () {
-          btn.disabled = false; btn.textContent = 'آره، حسابم را حذف کن';
+          btn.disabled = false; btn.classList.remove('k-busy'); btn.removeAttribute('aria-busy'); btn.textContent = 'آره، حسابم را حذف کن';
           if (window.KIARA) KIARA.toast('حذف انجام نشد؛ اینترنت را چک کن و دوباره تلاش کن');
         });
       });

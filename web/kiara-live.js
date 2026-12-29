@@ -2543,6 +2543,34 @@
   refresh();
   syncRem(false);
   flushSave();
+  /* loading animations for buttons/actions (Mohammad 2026-12-29) */
+  KL.busy = function (btn, on, label) {
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('k-busy', !!on);
+    if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+    if (label && btn.dataset) {
+      if (on && !btn.dataset.kLabel) btn.dataset.kLabel = btn.textContent;
+      btn.textContent = on ? label : (btn.dataset.kLabel || label);
+      if (!on) delete btn.dataset.kLabel;
+    }
+  };
+  safe(function () {
+    var bar = document.createElement('div');
+    bar.className = 'k-loadbar'; bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var btn = t.closest('.kp-btn, .kbtn, .ksoc, [data-loading]');
+      if (!btn || btn.disabled || btn.classList.contains('k-busy')) return;
+      bar.classList.remove('on'); void bar.offsetWidth; bar.classList.add('on');
+      btn.classList.add('k-busy');
+      setTimeout(function () {
+        if (!btn.getAttribute('aria-busy')) btn.classList.remove('k-busy');
+      }, 650);
+    }, true);
+  });
   /* loading splash (kiara-shell.css) stays until kiara-pages has built
      its overlays; this is only the failsafe if that script dies */
   setTimeout(function () {
