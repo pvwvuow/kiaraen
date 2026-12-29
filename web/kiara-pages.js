@@ -135,7 +135,7 @@
           '</button></div>' +
       '</div>' +
       '<div class="kp-card kp-done" data-done style="display:none">' +
-        '<img class="mascot" src="kiara-mascot.webp" alt="" draggable="false">' +
+        '<img class="mascot" src="kiara-head.png" alt="" draggable="false">' +
         '<h2 data-done-t></h2><p data-done-p></p>' +
         '<div class="kp-btnrow">' +
           '<button class="kp-btn" data-done-a>' + clay('cards') + esc(o.doneA) + '</button>' +
@@ -428,7 +428,7 @@
         '<div data-opts></div>' +
       '</div>' +
       '<div class="kp-card kp-done" data-done style="display:none">' +
-        '<img class="mascot" src="kiara-mascot.webp" alt="" draggable="false">' +
+        '<img class="mascot" src="kiara-head.png" alt="" draggable="false">' +
         '<h2 data-done-t></h2><p data-done-p></p>' +
         '<div class="kp-btnrow">' +
           '<button class="kp-btn" data-again>' + clay('play') + 'دوباره</button>' +
@@ -1002,7 +1002,7 @@
       '<section class="kp-hero kp-prog-hero"><div class="meta">' +
         '<small data-hero-small></small><h2 data-hero-t></h2>' +
         '<div class="kp-bar"><i data-bar></i></div><p data-hero-p></p></div>' +
-        '<img class="mascot" src="kiara-mascot.webp" alt="" draggable="false"></section>' +
+        '<img class="mascot" src="kiara-head.png" alt="" draggable="false"></section>' +
       '<div class="kp-stats">' +
         '<div class="kp-stat">' + clay('coin') + '<b data-coins>۰</b><span>سکه طلا</span></div>' +
         '<div class="kp-stat">' + clay('book') + '<b data-learned>۰</b><span>واژه آموخته</span></div>' +
@@ -1458,7 +1458,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.21';
+  var FALLBACK_VERSION = '0.10.22';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1846,7 +1846,7 @@
     el.innerHTML =
       top('راهنما و پشتیبانی', 'هر سوالی داری، اینجاییم', 'help') +
       '<button class="kp-hero kp-help-hero" data-guide>' +
-        '<img class="mascot" src="kiara-mascot.webp" alt="" draggable="false">' +
+        '<img class="mascot" src="kiara-head.png" alt="" draggable="false">' +
         '<span class="meta"><h2>راهنمای شروع سریع</h2>' +
         '<p>هر چیزی که برای روزهای اول لازم داری</p></span>' + CHEV + '</button>' +
       '<div class="kp-sec"><h2>سوال‌های پرتکرار</h2></div>' +

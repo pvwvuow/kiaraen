@@ -74,8 +74,8 @@
         '<span class="kh-ex-pill">مثال ' + IC.play + '</span>' +
         '<div class="kh-bubble"><div class="en">' + ex + '</div>' +
           '<div class="fa">' + esc(w[4] || '') + '</div></div>' +
-        '<img class="kh-mascot" src="kiara-mascot.webp" alt="" draggable="false">' +
-      '</section>' +
+        '<img class="kh-mascot" src="kiara-head.png" alt="" draggable="false">' +
+      '</section><div class="kp-adslot" data-yektanet-slot hidden></div>' +
       '<div class="kh-total"><div class="kh-total-t"><span>پیشرفت کل</span><b id="kh-total-n"></b></div><div class="kh-thin"><i id="kh-total-bar"></i></div></div>' +
       '<div class="kh-cards">' +
         '<section class="kh-card" id="kh-flash"><span class="ic">' + IC.layers + '</span>' +

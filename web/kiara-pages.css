@@ -1090,3 +1090,8 @@ html.kdark .kp-pager{margin:14px 2px 4px;padding:0}
   box-shadow:0 0 0 4px rgba(254,206,1,.35)}
 html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
   box-shadow:0 0 0 4px rgba(254,206,1,.28)}
+
+.kp .k-tg-status{font-size:13px!important;line-height:1.75;padding:11px 14px!important;border-radius:14px!important;margin:0 0 13px!important;text-align:center}
+.kp-auth-hero h2{font-size:18px}.kp-auth-hero p{font-size:12px}
+.kp-headwrap{width:72px;height:72px}.kp-auth-hero img.khead{width:66px}
+.kp-adslot{display:none}
