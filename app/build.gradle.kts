@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.10.19"
+        versionCode = 34
+        versionName = "0.10.20"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -109,6 +109,9 @@ abstract class PrepareKiaraWeb : DefaultTask() {
 
     @get:Input
     abstract val botUrl: Property<String>
+
+    @get:Input
+    abstract val duelUrl: Property<String>
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -181,7 +184,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
                 val esc: (String) -> String = { it.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"") }
                 append("window.KIARA_CFG={url:\"").append(esc(supabaseUrl.get()))
                 append("\",anon:\"").append(esc(supabaseAnon.get()))
-                append("\",bot:\"").append(esc(botUrl.get())).append("\"};")
+                append("\",bot:\"").append(esc(botUrl.get())).append("\",duel:\"").append(esc(duelUrl.get())).append("\"};")
             }
             append("</script>\n")
             // dark theme class before first paint (no flash)
@@ -192,14 +195,15 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             append("<link rel=\"stylesheet\" href=\"kiara-dark.css\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-home.css\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-pages.css\">\n")
+            append("<link rel=\"stylesheet\" href=\"kiara-duel.css\">\n")
             append("<script src=\"kiara-fit.js\"></script>\n")
         }
         html = html.replaceFirst("</head>", head + "</head>")
-        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n<script src=\"kiara-home.js\"></script>\n<script src=\"kiara-pages.js\"></script>\n"
+        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n<script src=\"kiara-home.js\"></script>\n<script src=\"kiara-pages.js\"></script>\n<script src=\"kiara-duel.js\"></script>\n"
         val end = html.lastIndexOf("</body>")
         html = if (end >= 0) html.substring(0, end) + tail + html.substring(end) else html + tail
         dest.resolve("index.html").writeText(html, Charsets.UTF_8)
-        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-mascot.webp", "kiara-head.png", "kiara-avatar-default.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "privacy.html")) {
+        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-duel.css", "kiara-mascot.webp", "kiara-head.png", "kiara-avatar-default.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "kiara-duel.js", "privacy.html")) {
             val f = src.resolve(n)
             if (!f.isFile) throw GradleException("kiara web: shell file '$n' missing from web/")
             f.copyTo(dest.resolve(n), overwrite = true)
@@ -227,6 +231,9 @@ androidComponents {
                 projectProp("kiara.bot.url")
                     ?: "https://kiara-vocab-bot.stagmusic4.workers.dev",
             )
+            // Duel WebSocket endpoint (protocol v1, docs/duel-protocol-v1.md).
+            // Empty = derived client-side from botUrl (wss://…workers.dev/duel).
+            duelUrl.set(projectProp("kiara.duel.url") ?: "")
         }
         variant.sources.assets?.addGeneratedSourceDirectory(prep, PrepareKiaraWeb::outputDir)
     }

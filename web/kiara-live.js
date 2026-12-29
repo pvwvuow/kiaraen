@@ -179,7 +179,16 @@
     if (!s.xd || typeof s.xd !== 'object' || Array.isArray(s.xd)) s.xd = null;
     else {
       s.xd.d = num0(s.xd.d, 999999);
-      ['q', 'c', 'r', 'rx', 'aw'].forEach(function (j) { s.xd[j] = num0(s.xd[j], 100000); });
+      ['q', 'c', 'r', 'rx', 'aw', 'du'].forEach(function (j) { s.xd[j] = num0(s.xd[j], 100000); });
+      /* duel same-opponent counts: untrusted keys/counts, bounded */
+      var dopIn = (s.xd.dop && typeof s.xd.dop === 'object' && !Array.isArray(s.xd.dop))
+        ? s.xd.dop : {};
+      s.xd.dop = {};
+      Object.keys(dopIn).slice(0, 200).forEach(function (k) {
+        if (badKey(k) || k.length > 80) return;
+        var n = num0(dopIn[k], 1000);
+        if (n) s.xd.dop[k] = n;
+      });
     }
     s.goal = Math.max(1, Math.min(200, Math.floor(s.goal) || 10));
     migrateState(s);
@@ -411,6 +420,71 @@
   }
   function mistakeCount() { return Object.keys(ST.m).length; }
 
+  /* ── duel (web/kiara-duel.js) ──
+     Coins: the duel layer decides the amount (per-level table, bot
+     half, guest/<3-correct = 0, server value authoritative); this
+     layer enforces Mohammad's daily rules and pays: at most 200 duel
+     coins/day, and from the 4th settled game of the day against the
+     same opponent (opponent key from KiaraDuelCore.opponentKey) no
+     coins. Every settled game counts toward that limit, paid or not,
+     so the duel layer calls this even for a 0-coin game. Counts live
+     in ST.xd.dop beside the other daily counters and travel in sync. */
+  var DUEL_COIN_CAP = 200;
+  var DUEL_SAME_OPPONENT_LIMIT = 3;
+  function duelAwardInfo(coins, opponentKey) {
+    var t = today();
+    if (!ST.xd || ST.xd.d !== t)
+      ST.xd = {d: t, q: 0, c: 0, r: 0, rx: 0, du: 0, dop: {}};
+    if (!ST.xd.dop || typeof ST.xd.dop !== 'object' || Array.isArray(ST.xd.dop))
+      ST.xd.dop = {};
+    var key = typeof opponentKey === 'string' ? opponentKey.trim().slice(0, 80) : '';
+    if (key && badKey(key)) key = 'unknown';
+    var rawPrior = key ? +ST.xd.dop[key] : 0;
+    var prior = (isFinite(rawPrior) && rawPrior > 0)
+      ? Math.min(1000, Math.floor(rawPrior)) : 0;
+    var opponentLimited = !!key && prior >= DUEL_SAME_OPPONENT_LIMIT;
+    var want = Math.max(0, Math.floor(+coins || 0));
+    var rawEarned = +ST.xd.du;
+    var earned = (isFinite(rawEarned) && rawEarned > 0) ? Math.floor(rawEarned) : 0;
+    var award = opponentLimited ? 0
+      : Math.max(0, Math.min(want, DUEL_COIN_CAP - earned));
+    ST.xd.du = earned + award; ST.coins += award;
+    if (key) ST.xd.dop[key] = Math.min(1000, prior + 1);
+    if (award || key) { dirty(); refreshSoon(); }
+    return {paid: award, want: want,
+      capped: !opponentLimited && award < want,
+      opponentLimited: opponentLimited,
+      opponentGames: key ? prior + 1 : 0,
+      dailyEarned: ST.xd.du, dailyCap: DUEL_COIN_CAP};
+  }
+  function duelAward(coins, opponentKey) {
+    return duelAwardInfo(coins, opponentKey).paid;
+  }
+  /* Wrong duel answers join the one mistakes list («مرور اشتباهات»).
+     An unseen word enters as b:0 due today — visible to review/mistakes
+     but NOT «learned» (the b>=1 gate is untouched). A word of a passed
+     unit flips that unit to ❌, same as any other later mistake. */
+  function duelMistakes(list) {
+    var t = today(), added = 0, seen = {};
+    (list || []).forEach(function (w) {
+      var en = normWord(w && w.en), faText = String((w && w.fa) || '').trim();
+      if (!en || seen[en] || badKey(en)) return;
+      seen[en] = 1;
+      if (!ST.w[en]) {
+        if (!faText && !(IX[en] && IX[en].e[2])) return;
+        ST.w[en] = {b: 0, d: t, l: (IX[en] && (IX[en].cefr ? IX[en].cefr.lv : IX[en].lv)) || ST.lvl,
+          f: faText || IX[en].e[2], t: t, e: 2.5, iv: 0, rp: 0, lp: 0, lr: 0};
+      }
+      var was = !!ST.m[en];
+      ST.w[en].d = Math.min(ST.w[en].d || t, t);
+      addMistake(en);
+      if (!was && ST.m[en]) added++;
+    });
+    if (added || Object.keys(seen).length) { dirty(); refreshSoon(); }
+    return added;
+  }
+  function duelName() { return (ST.name || '').trim() || 'تو'; }
+
   function day(d) { var k = String(d == null ? today() : d); return ST.d[k] || (ST.d[k] = {l: 0, r: 0, q: 0, s: 0}); }
   function dayGet(d) { return ST.d[String(d)] || null; }
   function active(d) { var x = dayGet(d); return !!x && ((x.l || 0) + (x.r || 0) + (x.q || 0) + (x.a || 0)) > 0; }
@@ -519,6 +593,30 @@
     return [en, fallbackFa || (w && w.f) || '', '', '', (w && w.l) || ST.lvl];
   }
   function nextLevel(lv) { var i = LV.indexOf(lv); return i >= 0 && i < LV.length - 1 ? LV[i + 1] : ''; }
+  /* Duel question pool for a CEFR level: the supplementary CEFR bank
+     first (that is what it is for — level browsing), topped up with the
+     bot-book words of the books mapped to that level. Meanings are the
+     canonical ones; the duel layer dedupes/shuffles. */
+  function duelPool(level) {
+    var out = [], seen = {};
+    ((K.KBW && K.KBW[level]) || []).forEach(function (e) {
+      var en = normWord(e[0]);
+      if (en && e[2] && !seen[en]) { seen[en] = 1; out.push({en: en, fa: e[2]}); }
+    });
+    if (out.length < 60) {
+      BOOKS.forEach(function (book) {
+        if (BOOK_CEFR[book] !== level) return;
+        for (var unit = 1; unit <= 30; unit++) {
+          unitEntries(book, unit).forEach(function (e) {
+            if (!seen[e.lemma] && e.fa) {
+              seen[e.lemma] = 1; out.push({en: e.lemma, fa: e.fa});
+            }
+          });
+        }
+      });
+    }
+    return out;
+  }
 
   /* ── units: the bot's book, in order. Position is derived from progress
      (first unit not fully read + passed), never stored as a separate
@@ -1258,7 +1356,9 @@
           (stillX ? '؛ تیک ❌ با آزمون اشتباهات برمی‌گرده' : '') +
           ' · +' + fa(award) + ' XP', 500);
       } else {
-        qlog.forEach(function (r) { if (r && r.ok) fresh += promote(r.w); });
+        /* failed unit test promotes nothing: browsing the cards and
+           even answering some questions right is not «learned» —
+           only passing the unit test is (Mohammad 2026-12-29) */
         later('❌ آزمون درس قبول نشدی: ' + fa(okN) + ' از ' + fa(total) +
           ' (قبولی از ' + fa(need) + ')؛ مرور کن و دوباره آزمون بده', 500);
       }
@@ -2404,12 +2504,25 @@
     /* daily-cap counters travel too: without them a fresh device
        re-earns the full quiz/review caps the same day */
     if (ex.xd && typeof ex.xd === 'object' && !Array.isArray(ex.xd) && ex.xd.d === today()) {
-      if (!ST.xd || ST.xd.d !== today()) ST.xd = {d: today(), q: 0, c: 0, r: 0, rx: 0};
-      var xdCap = {q: QUIZ_XP_CAP, c: QUIZ_COIN_CAP, r: REVIEW_COIN_CAP, rx: REVIEW_XP_CAP};
-      ['q', 'c', 'r', 'rx'].forEach(function (k) {
+      if (!ST.xd || ST.xd.d !== today())
+        ST.xd = {d: today(), q: 0, c: 0, r: 0, rx: 0, du: 0, dop: {}};
+      var xdCap = {q: QUIZ_XP_CAP, c: QUIZ_COIN_CAP, r: REVIEW_COIN_CAP, rx: REVIEW_XP_CAP, du: DUEL_COIN_CAP};
+      ['q', 'c', 'r', 'rx', 'du'].forEach(function (k) {
         if (typeof ex.xd[k] === 'number' && isFinite(ex.xd[k]) && ex.xd[k] > 0)
           ST.xd[k] = Math.max(ST.xd[k] || 0, Math.min(xdCap[k], Math.floor(ex.xd[k])));
       });
+      /* same-opponent duel counts merge by max like the counters, or a
+         fresh device re-earns the 3 coin games vs the same opponent */
+      if (ex.xd.dop && typeof ex.xd.dop === 'object' && !Array.isArray(ex.xd.dop)) {
+        if (!ST.xd.dop || typeof ST.xd.dop !== 'object' || Array.isArray(ST.xd.dop))
+          ST.xd.dop = {};
+        Object.keys(ex.xd.dop).slice(0, 200).forEach(function (k) {
+          var v = ex.xd.dop[k];
+          if (badKey(k) || k.length > 80 ||
+              typeof v !== 'number' || !isFinite(v) || v <= 0) return;
+          ST.xd.dop[k] = Math.max(ST.xd.dop[k] || 0, Math.min(1000, Math.floor(v)));
+        });
+      }
     }
     reconcileDeletions();
     /* a merged today (or a merged lower goal) may complete the daily
@@ -2424,6 +2537,11 @@
     return true;
   }
   KL.openMistakes = openMistakes;
+  KL.duelPool = duelPool;
+  KL.duelAward = duelAward;
+  KL.duelAwardInfo = duelAwardInfo;
+  KL.duelMistakes = duelMistakes;
+  KL.duelName = duelName;
   KL.startMistakesQuiz = startMistakesQuiz;
   KL.mistakeCount = mistakeCount;
   KL.syncPayload = buildSyncPayload;
@@ -2526,6 +2644,8 @@
     search: search, ix: function () { return IX; },
     isTickBlocker: isTickBlocker, sm2: sm2, quizAdvance: quizAdvance, promote: promote,
     addMistake: addMistake, addManual: addManual, deleteManual: deleteManual,
+    duelPool: duelPool, duelAward: duelAward, duelAwardInfo: duelAwardInfo,
+    duelMistakes: duelMistakes,
     toggleBm: toggleBm, quizXpAward: quizXpAward,
     startLearn: startLearn, startLessonQuiz: startLessonQuiz,
     startMistakesQuiz: startMistakesQuiz, restartQuiz: restartQuiz,

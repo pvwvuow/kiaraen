@@ -21,7 +21,7 @@ TYPES = {
     "application/x-font-ttf": "ttf",
 }
 URI = re.compile(r"data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)")
-SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-mascot.webp", "kiara-head.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "privacy.html")
+SHELL = ("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-duel.css", "kiara-mascot.webp", "kiara-head.png", "kiara-avatar-default.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "kiara-duel.js", "privacy.html")
 
 
 def supabase_cfg() -> dict:
@@ -30,6 +30,7 @@ def supabase_cfg() -> dict:
     url = os.environ.get("KIARA_URL", "").strip()
     anon = os.environ.get("KIARA_ANON", "").strip()
     bot = os.environ.get("KIARA_BOT", "").strip()
+    duel = os.environ.get("KIARA_DUEL", "").strip()
     lp = ROOT / "local.properties"
     if lp.is_file():
         for line in lp.read_text(encoding="utf-8").splitlines():
@@ -43,9 +44,11 @@ def supabase_cfg() -> dict:
                 anon = v
             elif k == "kiara.bot.url" and not bot:
                 bot = v
+            elif k == "kiara.duel.url" and not duel:
+                duel = v
     if not bot:
         bot = "https://kiara-vocab-bot.stagmusic4.workers.dev"
-    return {"url": url, "anon": anon, "bot": bot}
+    return {"url": url, "anon": anon, "bot": bot, "duel": duel}
 
 
 def main() -> int:
@@ -90,7 +93,7 @@ def main() -> int:
     html = URI.sub(unpack, html)
     cfg = supabase_cfg()
     esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')
-    cfg_js = ("window.KIARA_CFG={url:\"%s\",anon:\"%s\",bot:\"%s\"};" % (esc(cfg["url"]), esc(cfg["anon"]), esc(cfg["bot"]))
+    cfg_js = ("window.KIARA_CFG={url:\"%s\",anon:\"%s\",bot:\"%s\",duel:\"%s\"};" % (esc(cfg["url"]), esc(cfg["anon"]), esc(cfg["bot"]), esc(cfg["duel"]))
               if cfg["url"] and cfg["anon"] else "")
     head = ("<script>" + cfg_js + "</script>\n"
             "<script>try{var d=localStorage.getItem('kiara.dark');"
@@ -100,13 +103,15 @@ def main() -> int:
             '<link rel="stylesheet" href="kiara-dark.css">\n'
             '<link rel="stylesheet" href="kiara-home.css">\n'
             '<link rel="stylesheet" href="kiara-pages.css">\n'
+            '<link rel="stylesheet" href="kiara-duel.css">\n'
             '<script src="kiara-fit.js"></script>\n')
     html = html.replace("</head>", head + "</head>", 1)
     tail = ('<script src="kiara-auth.js"></script>\n'
             '<script src="kiara-curriculum.js"></script>\n'
             '<script src="kiara-live.js"></script>\n'
             '<script src="kiara-home.js"></script>\n'
-            '<script src="kiara-pages.js"></script>\n')
+            '<script src="kiara-pages.js"></script>\n'
+            '<script src="kiara-duel.js"></script>\n')
     end = html.rfind("</body>")
     html = html[:end] + tail + html[end:] if end >= 0 else html + tail
     (dest / "index.html").write_text(html, encoding="utf-8")

@@ -39,6 +39,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kiaraen" android:host="auth" />
             </intent-filter>
+            <!-- Duel deep link: kiaraen://duel?level=B2 opens the duel
+                 lobby with that level preselected (A2/B1/B2/C1; a missing
+                 or unknown level opens the lobby on the default level).
+                 The query cannot be filtered here — MainActivity
+                 whitelists the level before it reaches the page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kiaraen" android:host="duel" />
+            </intent-filter>
         </activity>
 
         <!-- Shares only cache/updates/*.apk with the package installer. -->

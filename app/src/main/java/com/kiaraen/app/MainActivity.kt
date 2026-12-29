@@ -42,6 +42,15 @@ class MainActivity : ComponentActivity() {
      */
     private var handledAuthUri: String? = null
 
+    /**
+     * The duel deep link (kiaraen://duel?level=…) already routed by this
+     * activity instance chain. A recreate re-delivers the original intent;
+     * without this mark rotation would yank the user back to the duel
+     * lobby. A fresh tap (onNewIntent) always routes, even for the same
+     * link. Restored from saved state in onCreate.
+     */
+    private var handledDuelUri: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val useWeb = KiaraWebHost.isAvailable(this)
         // targetSdk 35 → Android 15 is ALWAYS edge-to-edge. Opt in explicitly on
@@ -94,6 +103,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         handledAuthUri = savedInstanceState?.getString(KEY_HANDLED_AUTH)
+        handledDuelUri = savedInstanceState?.getString(KEY_HANDLED_DUEL)
         // Warm speech for both UIs: the native fallback's first «بلندگو»
         // tap used to land on a cold engine and say nothing.
         com.kiaraen.app.core.TtsPlayer.warmUp(applicationContext)
@@ -104,11 +114,11 @@ class MainActivity : ComponentActivity() {
                 // the design is a portrait phone screen
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 web = host
-                handleAuthIntent(intent)
+                handleDeepLinkIntent(intent, redelivered = savedInstanceState != null)
                 return
             }
         }
-        handleAuthIntent(intent)
+        handleDeepLinkIntent(intent, redelivered = savedInstanceState != null)
 
         setContent {
             // Persian-first UI → right-to-left everywhere
@@ -154,7 +164,35 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleAuthIntent(intent)
+        handleDeepLinkIntent(intent, redelivered = false)
+    }
+
+    /** Routes kiaraen://auth… and kiaraen://duel…; anything else ignored. */
+    private fun handleDeepLinkIntent(intent: Intent?, redelivered: Boolean) {
+        val uri: Uri = intent?.data ?: return
+        if (uri.scheme != "kiaraen") return
+        when (uri.host) {
+            "auth" -> handleAuthIntent(intent)
+            "duel" -> handleDuelIntent(uri, redelivered)
+        }
+    }
+
+    /**
+     * Duel deep link (kiaraen://duel?level=B2): open the duel lobby with
+     * the level preselected. Only the exact host with no path routes, and
+     * the level is whitelisted here (A2/B1/B2/C1, case-insensitive) — a
+     * missing or unknown level still opens the lobby, on its default
+     * level, and nothing unvalidated ever reaches the page. With no web
+     * host (native fallback has no duel screen) the app just opens.
+     */
+    private fun handleDuelIntent(uri: Uri, redelivered: Boolean) {
+        val path = uri.path.orEmpty().trimEnd('/')
+        if (path.isNotEmpty()) return
+        if (redelivered && uri.toString() == handledDuelUri) return
+        handledDuelUri = uri.toString()
+        val level = uri.getQueryParameter("level")?.trim()?.uppercase()
+            ?.takeIf { it in DUEL_LEVELS } ?: ""
+        web?.handleDuelDeepLink(level)
     }
 
     /**
@@ -189,10 +227,13 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_HANDLED_AUTH, handledAuthUri)
+        outState.putString(KEY_HANDLED_DUEL, handledDuelUri)
         web?.saveState(outState)
     }
 
     private companion object {
         const val KEY_HANDLED_AUTH = "kiara.handledAuth"
+        const val KEY_HANDLED_DUEL = "kiara.handledDuel"
+        val DUEL_LEVELS = setOf("A2", "B1", "B2", "C1")
     }
 }

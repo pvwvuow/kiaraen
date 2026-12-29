@@ -64,6 +64,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         private const val URL = "file:///android_asset/$ENTRY"
         private const val BACKUP = "kiara-web-state.json"
         private const val KEY_PENDING_AUTH = "kiara.pendingAuth"
+        private const val KEY_PENDING_DUEL = "kiara.pendingDuel"
         // The learner state is ~1 MB even fully progressed; anything far
         // beyond that is a page bug, not a backup worth filling disk with.
         private const val MAX_BACKUP_CHARS = 16 * 1024 * 1024
@@ -83,9 +84,13 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     private var splash: View? = null
     private var pageReady = false
     private var pendingAuthCallback: String? = null
+    // Duel deep link owed to the page: a whitelisted level ("B2") or ""
+    // for the lobby's default level; null = no link pending.
+    private var pendingDuelLevel: String? = null
     private var insetTopCss = 0f
     private var darkTheme = false
     private var authReloadTried = false
+    private var duelReloadTried = false
     // Bridge calls arrive on binder threads and can overlap: file backup
     // writes share one tmp file, and reminder updates must land in tap
     // order (an out-of-order off could cancel a just-enabled reminder).
@@ -123,6 +128,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         // change) is still owed to the page; MainActivity will not
         // re-deliver the intent, so restore it from saved state here.
         pendingAuthCallback = savedState?.getString(KEY_PENDING_AUTH)
+        pendingDuelLevel = savedState?.getString(KEY_PENDING_DUEL)
         val wv = try {
             WebView(activity)
         } catch (t: Throwable) {
@@ -214,6 +220,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 pollReady()
                 pushInsets()
                 pendingAuthCallback?.let { deliverAuthCallback(it) }
+                pendingDuelLevel?.let { deliverDuelDeepLink(it) }
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -402,9 +409,46 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         }
     }
 
+    /**
+     * Duel deep link (kiaraen://duel?level=…, level already whitelisted
+     * by MainActivity; "" = default level). Queued until the page exists
+     * on a cold start, exactly like the auth callback.
+     */
+    fun handleDuelDeepLink(level: String) {
+        duelReloadTried = false
+        if (!pageReady) {
+            pendingDuelLevel = level
+            return
+        }
+        deliverDuelDeepLink(level)
+    }
+
+    private fun deliverDuelDeepLink(level: String) {
+        // Keep the route queued until the page confirms it took it: the
+        // current page may be privacy.html (no KiaraDuel) or mid-reload.
+        pendingDuelLevel = level
+        val view = webView ?: return
+        val quoted = org.json.JSONObject.quote(level)
+        view.evaluateJavascript(
+            "(function(){try{if(window.KiaraDuel&&KiaraDuel.open){" +
+                "KiaraDuel.open($quoted);return 1}}catch(e){}return 0})()",
+        ) { result ->
+            if (result == "1") {
+                if (pendingDuelLevel == level) pendingDuelLevel = null
+                duelReloadTried = false
+            } else if (!duelReloadTried) {
+                // Wrong page (e.g. privacy): go back to the app entry once;
+                // onPageFinished re-delivers the still-queued route there.
+                duelReloadTried = true
+                webView?.loadUrl(URL)
+            }
+        }
+    }
+
     fun saveState(out: Bundle) {
         webView?.saveState(out)
         pendingAuthCallback?.let { out.putString(KEY_PENDING_AUTH, it) }
+        pendingDuelLevel?.let { out.putString(KEY_PENDING_DUEL, it) }
     }
 
     private fun pushInsets() {

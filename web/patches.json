@@ -82,7 +82,7 @@
   {
     "name": "screens-auth",
     "find": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level']",
-    "replace": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level','login','signup','forgot','reset']"
+    "replace": "var SCREENS = ['home','words','progress','profile','learn','quiz','review','topic','awards',\n    'goal','remind','settings','help','edit','colls','level','login','signup','forgot','reset','duel']"
   },
   {
     "name": "quiz-override",
@@ -134,5 +134,10 @@
     "name": "quiz-word-no-demo",
     "find": "<b id=\"q-word\">airport</b>",
     "replace": "<b id=\"q-word\"></b>"
+  },
+  {
+    "name": "navmap-duel",
+    "find": "colls:'words', level:'words'};",
+    "replace": "colls:'words', level:'words', duel:'home'};"
   }
 ]

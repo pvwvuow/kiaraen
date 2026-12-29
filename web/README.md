@@ -37,6 +37,18 @@ What the build does (`prepareKiaraWeb` task in `app/build.gradle.kts`):
    SM-2, XP (quiz cap 50/day), lookup + add word («apple = سیب» in
    search). Tests: `node scripts/web/test_live.js` and
    `node scripts/web/test_curriculum.mjs`.
+   `kiara-duel.js` + `kiara-duel.css` add ⚔️ دوئل لغت (home row): level
+   A2/B1/B2/C1, 10 questions x 10s, 100 + up to 50 speed points, random
+   opponent with 🤖 bot fallback after 8s, friend match by 6-digit code,
+   guest = offline bot with no coins, wrong answers can join
+   «مرور اشتباهات». Online play is protocol v1 over WebSocket to the
+   workers.dev Worker (`docs/duel-protocol-v1.md`; endpoint configurable
+   via `kiara.duel.url`, default derived `wss://…workers.dev/duel`) —
+   the server endpoint is not live yet, so online is untested and the
+   local bot simulation carries the UI. Deep link
+   `kiaraen://duel?level=B2` opens the lobby with that level preselected
+   (missing/unknown level = default level). Tests:
+   `node scripts/web/test_duel.mjs`.
 
 Cloud sync storage: `supabase/migrations/00006_app_state.sql` creates the
 `app_state` table (one jsonb blob per user, RLS = owner only). Run it once in

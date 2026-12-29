@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.19';
+  var APP_VERSION = '0.10.20';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -63,7 +63,7 @@
         if (step) diag('update.step', step.indexOf('fail') < 0, step.slice(0, 64),
           {stage: step.slice(0, 64), versionCode:
             (window.KiaraNative && KiaraNative.appVersionCode)
-              ? KiaraNative.appVersionCode() : 29});
+              ? KiaraNative.appVersionCode() : 34});
       });
       if (dj.crash) {
         var cl = String(dj.crash).split('\n');
@@ -1214,6 +1214,7 @@
   window.KiaraAuth = {handleCallback: handleCallback, signInGoogle: signInGoogle,
                       signInTelegram: signInTelegram, unlinkTelegram: unlinkTelegram, botSync: botSync,
                       deleteAccount: deleteAccount, isLogged: isLogged,
+                      isGuest: isGuest, accessToken: token,
                       setDisplayName: setDisplayName, setDailyGoal: setDailyGoal,
                       recoveryPending: recoveryPending};
 

@@ -101,6 +101,7 @@ let T = KL._t, ST = T.state();
 let arr = readLesson(KL, rec);
 eq(arr.length, 20, 'lesson is 20 words');
 eq(T.unitMark(1, 1), '📝', 'read-only unit b1u01 is 📝');
+eq(T.stats().learned, 0, 'swiping through 20 cards counts 0 learned');
 eq(ST.xp, 200, 'learn XP +10/word');
 eq(T.streak(), 1, 'streak counts today');
 KL._t.startLessonQuiz();
@@ -154,6 +155,11 @@ answer(KL, arr.slice(0, 10), 6);
 KL.onQuizDone(6, 10, 0);
 eq(T.unitMark(1, 2), '❌', 'failed unit test (6/10) is ❌');
 eq(ST.u['b1u02'].p, 0, 'failed test recorded under b1u02');
+/* browsing/swiping the cards + failing the test counts 0 learned:
+   only passing the unit test promotes (Mohammad 2026-12-29) */
+eq(arr.every(w => ST.w[w[0]].b < 1), true,
+  'failed unit test promotes no words to learned');
+eq(T.stats().learned, 20, 'learned total unchanged by read+fail unit');
 
 /* ── SM-2 grades (bot parameters) ── */
 let w = { b: 1, d: 0, e: 2.5, iv: 1, rp: 0, lp: 0 };
@@ -1590,8 +1596,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '33', 'gradle versionCode 33');
-  eq(auth.includes('KiaraNative.appVersionCode() : 29'), true,
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '34', 'gradle versionCode 34');
+  eq(auth.includes('KiaraNative.appVersionCode() : 34'), true,
     'diag fallback versionCode is current');
 }
 
@@ -1721,6 +1727,89 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'collection search focus ring is on the rounded pill');
   eq(css.includes('.kp .kp-search input:focus-visible{outline:none}'), true,
     'no rectangular focus outline inside collection search');
+}
+/* ── duel hooks: pool, 200/day cap, same-opponent limit, mistakes ── */
+{
+  const a = loadApp();
+  const T = a.KL._t, ST = T.state();
+  eq(T.duelPool('A1').length >= 40, true, 'duel pool from CEFR bank');
+  eq(T.duelPool('C1').length > 0, true, 'duel pool tops up from book level');
+  eq(T.duelPool('ZZ').length, 0, 'duel pool unknown level stays empty (no fake words)');
+  /* daily cap 200 (Mohammad's design), partial payment at the cap */
+  const before = ST.coins;
+  eq(T.duelAward(30), 30, 'duel award pays');
+  eq(T.duelAward(1000), 170, 'duel coins capped at 200/day');
+  eq(T.duelAward(10), 0, 'duel cap exhausted pays 0');
+  eq(ST.coins, before + 200, 'duel coins landed in balance');
+  eq(T.duelAward(-5), 0, 'negative duel award pays 0');
+  eq(ST.xd.du, 200, 'daily duel counter stops at the 200 cap');
+  const added = T.duelMistakes([{en: 'brilliant', fa: 'درخشان'},
+    {en: 'brilliant', fa: 'درخشان'}, {en: '', fa: 'x'}]);
+  eq(added, 1, 'duel wrong added once');
+  eq(!!ST.m['brilliant'], true, 'duel wrong in mistakes list');
+  eq(ST.w['brilliant'].b, 0, 'unseen duel word enters b:0');
+  eq(T.stats().learned, 0, 'duel mistake does not count as learned');
+  eq(T.duelMistakes([{en: 'brilliant', fa: 'درخشان'}]), 0,
+    'repeat duel wrong not double-added');
+  eq(ST.m['brilliant'].n, 2, 'repeat duel wrong still counts the miss');
+}
+{
+  /* same opponent: games 1-3 of the day pay, 4th+ pays 0; every
+     settled game counts, including a 0-coin (<3 correct) game */
+  const a = loadApp();
+  const T = a.KL._t, ST = T.state();
+  eq(T.duelAward(15, 'name:سارا'), 15, 'vs Sara game 1 pays');
+  eq(T.duelAward(0, 'name:سارا'), 0, 'vs Sara 0-coin game pays 0 but counts');
+  eq(T.duelAward(15, 'name:سارا'), 15, 'vs Sara game 3 pays');
+  const info = T.duelAwardInfo(15, 'name:سارا');
+  eq(info.paid, 0, 'vs Sara game 4 pays 0');
+  eq(info.opponentLimited, true, 'game 4 flagged opponent-limited');
+  eq(info.opponentGames, 4, 'opponent game count tracked by key');
+  eq(T.duelAward(15, 'name:سارا'), 0, 'vs Sara game 5 still pays 0');
+  eq(T.duelAward(15, 'u:other'), 15, 'a different opponent still pays');
+  eq(T.duelAward(7, 'bot'), 7, 'bot game 1 pays');
+  eq(T.duelAward(7, 'bot'), 7, 'bot game 2 pays');
+  eq(T.duelAward(7, 'bot'), 7, 'bot game 3 pays');
+  eq(T.duelAward(7, 'bot'), 0, 'bot game 4 pays 0 (bot is one opponent)');
+  eq(ST.xd.dop['name:سارا'], 5, 'opponent counts persisted in xd.dop');
+  eq(ST.xd.du, 15 + 15 + 15 + 7 + 7 + 7, 'only paid games count toward the 200 cap');
+  const capInfo = T.duelAwardInfo(1000, 'u:fresh');
+  eq(capInfo.capped, true, 'oversized award flagged daily-capped');
+  eq(capInfo.dailyCap, 200, 'duelAwardInfo reports the 200 cap');
+  eq(capInfo.dailyEarned, 200, 'daily earned stops at 200');
+}
+{
+  /* opponent counts + cap counter survive sync merge (max per key),
+     so a fresh device cannot re-earn vs the same opponent */
+  const a = loadApp();
+  const T = a.KL._t, ST = T.state();
+  T.applySyncPayload({extra: {xd: {d: T.today(), du: 999,
+    dop: {'name:سارا': 3, bot: 2, '__proto__': 9, 'u:x': 'junk'}}}});
+  eq(ST.xd.du, 200, 'synced duel counter clamped to the 200 cap');
+  eq(ST.xd.dop['name:سارا'], 3, 'synced opponent count merged');
+  eq(ST.xd.dop.bot, 2, 'synced bot count merged');
+  eq(Object.prototype.hasOwnProperty.call(ST.xd.dop, '__proto__'), false,
+    'synced __proto__ opponent key rejected');
+  eq(ST.xd.dop['u:x'], undefined, 'non-numeric synced opponent count rejected');
+  eq(T.duelAward(15, 'name:سارا'), 0, 'merged count blocks the 4th paid game');
+  const payload = T.buildSyncPayload();
+  eq(payload.extra.xd.dop['name:سارا'], 4, 'opponent counts travel in sync payload');
+}
+{
+  /* saved-state load sanitizes xd.dop (untrusted blob) */
+  const todayN = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+  const a = loadApp({v: 2, lvl: 'B1', goal: 10, coins: 0,
+    xd: {d: todayN, q: 0, c: 0, r: 0, rx: 0, du: 10,
+      dop: {bot: 3, 'name:سارا': 2.9, '__proto__': 5, 'u:bad': -1, 'u:str': '4'}}});
+  const T = a.KL._t, ST = T.state();
+  eq(ST.xd.dop.bot, 3, 'loaded bot opponent count kept');
+  eq(ST.xd.dop['name:سارا'], 2, 'loaded opponent count floored');
+  eq(Object.prototype.hasOwnProperty.call(ST.xd.dop, '__proto__'), false,
+    'loaded __proto__ opponent key dropped');
+  eq(ST.xd.dop['u:bad'], undefined, 'negative loaded opponent count dropped');
+  eq(ST.xd.dop['u:str'], undefined, 'string loaded opponent count dropped');
+  eq(T.duelAward(7, 'bot'), 0, 'loaded bot count blocks the 4th paid bot game');
+  eq(T.duelAward(15, 'name:سارا'), 15, 'loaded count 2 still allows game 3');
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall ok');
 process.exit(failures ? 1 : 0);
