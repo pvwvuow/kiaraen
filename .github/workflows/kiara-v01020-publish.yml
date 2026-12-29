@@ -476,7 +476,7 @@ jobs:
           import pathlib
           p = pathlib.Path('web/kiara-app.html'); s = p.read_text()
           assert '0.10.19' in s
-          p.write_text(s.replace('0.10.18','0.10.20').replace('۰.۱۰.۱۸','۰.۱۰.۱۹'))
+          p.write_text(s.replace('0.10.19','0.10.20').replace('۰.۱۰.۱۹','۰.۱۰.۲۰'))
           PYEOF
           grep -q 'versionName = "0.10.20"' app/build.gradle.kts
           grep -q 'versionCode = 34' app/build.gradle.kts
