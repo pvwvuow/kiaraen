@@ -19,7 +19,7 @@ jobs:
       - name: Apply v0.10.21 changes
         run: |
           set -euxo pipefail
-          grep -q 'versionName = "0.10.19"' app/build.gradle.kts
+          grep -q 'versionName = "0.10.20"' app/build.gradle.kts
           cat > /tmp/v01021-tree.tar.xz.b85 <<'B85EOF'
           {Wp48S^xk9=GL@E0stWa8~^|S5YJf5<L>|O{#^hU3)}>NP%<X&9eo?~^2;;q?D#kE>ehQX!Mqz*A9Ze?8Q1ZZV%6KNTg7dy6ox{XAnE{AW)?GyQ|3krZSj~ENT9j(h-SLZT#atjbCey-C5sJIr~dH3{S|TbYQn@t`Zu-HR2`!583ukFlfUIbObHsES6$Uxq7ieA_-aI~^{5{;4@MQp`I2O7>lH3^yi)5}-_G`>m9Bc~L3HQiBXxbRlR(hF!G`;dan9p+3ZHyUmO!kPg~Cu*Y*)oziQesqK?E^?EI6aA;^oXlUw-rJG8TevE?6n4#RshV>Y$?{+_a_DNvaJ%%?gUuC*Ge}ulh6tDVElyL53Ls0c@xlY_s^*mh@7OTeu2wZuqvG;`T3u9ds&eA56!=>z|^EA};j-ph86SZpA5alvvp5IHFC=)bfsRPEsJ>n(@&!p~^TIfT+3Wwr+GHpgS!0CWXt=ZlMDJfh<y*5vX0Ckin&L?OZ!Mi78fZF5R~{CqQIeN`>PMMjPdgSm<IMa0S}INm07=A<vNnhPLm*h(%H5!)O3>OmB}Zzzlr6(R#HXt=J-w{(M~6g$Y$bU&|IHN>h;Lb_cz=)$hA)5N4fKTrTIX{h_ZHJTe(z{%%<J7(@_Mesk;qG0h2dnG1J*cg7Ib1<7c6;DUh$yA+vPOQ`FaN}KZ${>~DpPtmid!}~+a;o3_o;I!}jxtgO%a^uX@q-sB?b#{<)4L@p}n>MG*eVHq{ppsP-&5DxRHb^liNOL_?18aL6({By{n`TT4M^YKWg)n9D^B0bm175n-`i=SfSAxch9Ih7E^7<SA+&Yx`3{X%kPyx&&SOH!^9SPs#wN%f#Kui?2P}@m32sUIQLaI?B6g07H1@L2U1Ix)y$o?P?Dh>`jDvrM*bwKiq@IfUp>Z1?lLA_PSAkYe7ZqD9>zaW#o!x0L~pvsx!Tgq!VTf%k-i_452E~|}4fXLx!F#YeYmEjp-prKjdI=a&l`{=0fzG`P`m{Luw
           Mv0VCGA)vOTXV@d%4FK0ceFASyLE5(WfA>&9bS$~x1}XI2kjrnsqrgg%dlf{kCu0nu0B|^Rnc1P0cWc`d{Nz&SocTEGym=RX@8*B{EkSfS#fh>WBG)>SvazU)#Yw`1w|)d;t1(2R859Zvh|&9ou$L|sS&{9H2ao>A`Be=fC(z-(0XE<1%S=YHtm8~UR(>jW6>AXqN%UWMhEzaXIOxw_Wv|N8nihZ`mP>okiSb=HW!yL;Vk6tH3q=C(j_}akm#KvA7-ZdK%1+0c{_T3SgsREBR7es>N=mhN1w0o_%Sad7$xE=E~I(pY=r0}xwxKN7I2f-IIMaLMCkvGzRtpY=XrHS&PA+i@-5v(5OPsyU=P`K<0aU!?^*&!R$Xb=&k1y$Ck;^e*rYLc!*oA>iG0I5=ZF)M=Q{kPF3ktM3b0<JXg&^HS}bNyJGGF|d8hVObB~v&hYci~5gvWNuh;yt{3-niRY@ARfgc3tRY_}~*pp!+V)NR}pD_&1EF;uG<=Lc+kUzKY2%8%i7XKQH@}lUJZ(4xelaCqi80!xEDFFN86X-sz=03mB`oF@b2v4hj<lgXm#X2mYKMb-(%{|qLnfI-c(Cm9nL*|Ws`!|heM<Wn?Y|HXw0LJF7R|9O<X4+`!=<aSyJE>#1KirX4tI_?gwZ9X<yz;y7iyX=xGT5<iB$xdb%Y$l#P@2%yq>|w1oD82ZEThZ46q&0z$;aZnd<`?^R|a6!udxh-U|R`~OF1xZ>)UsD$q~U`U@RLqBUAr}o<)!)PV1dH=FaQ9UWHc75m4y5&SfACdjp;1XaGCXL@6390<dF^;xgPM<&Jgy$$z;yzXWwkMB1Pc!vAuHh)wU)+=vTJW{hox3+8)z*%(AGV8{iH&-~sv7gQTTj-P~woXd|4{M?Q^VOiXU@;?@aV-E3Ig^)}Glh!`hMJZKe`H9qMx=`C9FN$=mCzuZd-s<9_?9~_Yh;EbKgfkt&VO?%_YIU;D;`)a8thex#%?vd=19}}b0bC;DEu3Pl
@@ -228,7 +228,7 @@ jobs:
           "$AAPT" dump badging dist/kiaraen-v0.10.21-vc35.apk > /tmp/badging.txt
           grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
           grep -q "versionName='0.10.21'" /tmp/badging.txt
-          grep -q "versionCode='34'" /tmp/badging.txt
+          grep -q "versionCode='35'" /tmp/badging.txt
           grep -q "application-icon" /tmp/badging.txt
           "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.21-vc35.apk | tee -a /tmp/verify.txt
           # Resource shrinking renames res files to short names (res/xx.png),
