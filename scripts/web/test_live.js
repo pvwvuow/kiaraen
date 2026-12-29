@@ -1076,9 +1076,9 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'goal credit decoupled from coin cap, goal 30 reachable day one');
   eq(live.includes('scan covers PAST weeks') && live.includes('earned once, kept'), true,
     'badges persist once earned, past perfect week recovered');
-  eq(live.includes('KL.sayQueue') && live.includes('KL.stopSay') &&
-     pages.includes('__kiaraReadAloud') && tts.includes('QUEUE_ADD'), true,
-    'read-aloud queues words and stops on leaving topic');
+  eq(!pages.includes('data-chip=') && pages.includes('data-start') &&
+     pages.includes('شروع یادگیری'), true,
+    'redundant read-aloud/pronunciation/flashcard chips removed, play start kept');
 }
 /* audit round: array-shaped state/rem/set, sync prototype pollution,
    synced manual mn gate + mn propagation, merged-goal award,
@@ -1347,7 +1347,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'collection cards expose selected state');
   eq(pages3.includes('unknown name: no fake card'), true,
     'unknown synced collection renders no fake shelf card');
-  eq(pages3.includes('fa(readN)'), true, 'read-aloud toast counts actual words');
+  eq(pages3.includes('fa(readN)'), false,
+    'read-aloud toast removed with the chips');
   eq(pages3.includes('topic flashcards are not the book unit'), true,
     'topic learn pill does not claim the book unit');
   const patches2 = JSON.parse(fs.readFileSync(
@@ -1587,7 +1588,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '31', 'gradle versionCode 31');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '32', 'gradle versionCode 32');
   eq(auth.includes('KiaraNative.appVersionCode() : 29'), true,
     'diag fallback versionCode is current');
 }

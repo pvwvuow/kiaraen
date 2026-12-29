@@ -53,7 +53,7 @@
   /* ── saved state ── */
   function defaults() {
     return {v: 2, cur: 1, lvl: 'A1', book: 1, goal: 10, coins: 0, xp: 0, xd: null, quizzes: 0, perfect: 0, night: 0, best: 0,
-      name: '', phone: '', av: 0,
+      name: '', phone: '', av: 0, photo: '',
       rem: {on: false, t: '20:00', days: [1, 1, 1, 1, 1, 1, 0], smart: false},
       set: {sound: true, rate: 1, auto: true},
       pts: {profile: 0, set: 0, rem: 0},
@@ -116,6 +116,9 @@
     });
     if (typeof s.name !== 'string') s.name = ''; else s.name = s.name.slice(0, 60);
     if (typeof s.phone !== 'string') s.phone = ''; else s.phone = s.phone.slice(0, 32);
+    if (typeof s.photo !== 'string' ||
+        !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s.photo) ||
+        s.photo.length > 1400000) s.photo = '';
     if (!Array.isArray(s.actH) || s.actH.length !== 24) s.actH = d.actH;
     s.actH = s.actH.map(function (n) {
       return (typeof n === 'number' && isFinite(n) && n > 0) ? Math.min(100000, Math.floor(n)) : 0;
@@ -1592,7 +1595,10 @@
     if (ex) ex.dir = /[\u0600-\u06FF]/.test(ex.textContent) ? 'rtl' : 'ltr';
     if (kind === 'l') { var bm = $('#l-bm'); if (bm) bm.classList.toggle('on', !!ST.bm[w[0]]); }
     if (ST.set.auto) {
-      flipT = setTimeout(function () { if (el && el.offsetParent !== null) el.classList.add('flip'); }, 2600);
+      flipT = setTimeout(function () {
+        if (el && el.offsetParent !== null && !el.dataset.manualFlip)
+          el.classList.add('flip');
+      }, 2600);
     }
   };
 
@@ -1670,12 +1676,24 @@
   }
   var AV0 = {};
   function applyAvatar() {
-    var opts = $$('#scr-edit .eopt');
-    if (ST.av >= opts.length) ST.av = 0;
-    opts.forEach(function (o, i) { o.classList.toggle('on', i === ST.av); });
-    var pick = ST.av > 0 && opts[ST.av] ? opts[ST.av].querySelector('img') : null;
-    Object.keys(AV0).forEach(function (sel) { var el = $(sel); if (el && AV0[sel]) el.src = pick ? pick.src : AV0[sel]; });
+    /* preset avatars removed (Mohammad 2026-12-29): uploaded photo, or
+       the default cream head / black hair / yellow clothes */
+    ST.av = 0;
+    var src = ST.photo || 'kiara-avatar-default.png';
+    Object.keys(AV0).forEach(function (sel) {
+      var el = $(sel); if (el) el.src = src;
+    });
+    $$('.nitem[data-scr="profile"] .nic img').forEach(function (im) {
+      im.classList.add('kp-me-ava');
+      if (im.getAttribute('src') !== src) im.src = src;
+    });
   }
+  KL.setPhoto = function (url) {
+    ST.photo = (typeof url === 'string' &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) &&
+      url.length <= 1400000) ? url : '';
+    stampPts('profile'); dirty(); applyAvatar(); refreshSoon();
+  };
   function applyEdit() {
     var n = $('#e-name');
     /* never leave the prototype's demo name/phone in a real profile */
@@ -1817,12 +1835,7 @@
       dirty(); refreshSoon();
       if (window.KiaraAuth && KiaraAuth.setDisplayName) KiaraAuth.setDisplayName(ST.name);
     }
-    else if (hit('#scr-edit .eopt')) {
-      setTimeout(function () {
-        $$('#scr-edit .eopt').forEach(function (o, i) { if (o.classList.contains('on') && ST.av !== i) { ST.av = i; stampPts('profile'); } });
-        dirty(); applyAvatar();
-      }, 0);
-    }
+    else if (hit('#scr-edit .eopt')) { /* presets removed */ }
     else if (hit('.clcard')) {
       var beforeMy = Array.isArray(ST.my) ? ST.my.slice() : [];
       setTimeout(function () {
@@ -2105,7 +2118,7 @@
         rem: {on: !!ST.rem.on, t: ST.rem.t, days: ST.rem.days.slice(),
           smart: !!ST.rem.smart, ts: (ST.pts && ST.pts.rem) || 0},
         profile: {name: ST.name || '', phone: ST.phone || '',
-          av: ST.av || 0, goal: ST.goal || 10,
+          av: 0, photo: ST.photo || '', goal: ST.goal || 10,
           ts: (ST.pts && ST.pts.profile) || 0}}};
   }
   function applySyncPayload(p) {
@@ -2345,8 +2358,11 @@
       /* newer profile wins whole (incl. clearing phone/avatar) */
       if (typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60);
       if (typeof pr.phone === 'string') ST.phone = pr.phone.trim().slice(0, 32);
-      if (typeof pr.av === 'number' && isFinite(pr.av) && pr.av >= 0)
-        ST.av = Math.floor(pr.av);
+      ST.av = 0;
+      if (typeof pr.photo === 'string' &&
+          (!pr.photo || (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(pr.photo) &&
+            pr.photo.length <= 1400000)))
+        ST.photo = pr.photo;
       if (typeof pr.goal === 'number' && pr.goal >= 1 && pr.goal <= 200)
         ST.goal = Math.floor(pr.goal);
       ST.pts.profile = prTs;
@@ -2357,7 +2373,9 @@
          old fill-empty rule silently reverted both from a stale blob */
       if (!ST.name && typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60);
       if (!ST.phone && typeof pr.phone === 'string') ST.phone = pr.phone.trim().slice(0, 32);
-      if (!ST.av && typeof pr.av === 'number' && pr.av > 0) ST.av = Math.floor(pr.av);
+      if (!ST.photo && typeof pr.photo === 'string' && pr.photo &&
+          /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(pr.photo) &&
+          pr.photo.length <= 1400000) ST.photo = pr.photo;
       if (ST.goal === 10 && typeof pr.goal === 'number' &&
           pr.goal >= 1 && pr.goal <= 200 && pr.goal !== 10) ST.goal = Math.floor(pr.goal);
     }
