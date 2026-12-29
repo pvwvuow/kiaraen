@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.14';
+  var APP_VERSION = '0.10.15';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -63,7 +63,7 @@
         if (step) diag('update.step', step.indexOf('fail') < 0, step.slice(0, 64),
           {stage: step.slice(0, 64), versionCode:
             (window.KiaraNative && KiaraNative.appVersionCode)
-              ? KiaraNative.appVersionCode() : 23});
+              ? KiaraNative.appVersionCode() : 29});
       });
       if (dj.crash) {
         var cl = String(dj.crash).split('\n');
@@ -1861,13 +1861,21 @@
     var prevBefore = KL.beforeGo, prevAfter = KL.afterGo, prevResume = KL.onResume;
     var FREE = ['login', 'signup', 'forgot', 'help'];
     KL.beforeGo = function (scr, push) {
-      if (recoveryPending() && scr !== 'reset') return 'reset';
-      if (scr === 'reset' && !isLogged()) return 'login';
-      if (AUTH_OK && !canLeave() && FREE.indexOf(scr) < 0) {
+      var redir = null;
+      if (recoveryPending() && scr !== 'reset') redir = 'reset';
+      else if (scr === 'reset' && !isLogged()) redir = 'login';
+      else if (AUTH_OK && !canLeave() && FREE.indexOf(scr) < 0) {
         K.toast('اول وارد حسابت شو یا مهمان باش');
-        return 'login';
+        redir = 'login';
       }
-      if ((scr === 'login' || scr === 'signup' || scr === 'forgot') && isLogged()) return 'home';
+      else if ((scr === 'login' || scr === 'signup' || scr === 'forgot') && isLogged()) redir = 'home';
+      if (redir) {
+        /* a redirect still leaves the current screen: run the live
+           layer's leave logic (e.g. abandoning a quiz resets its kind),
+           or the stale kind leaks into the next unrelated quiz */
+        if (prevBefore) prevBefore(redir, push);
+        return redir;
+      }
       return prevBefore ? prevBefore(scr, push) : undefined;
     };
     KL.afterGo = function (scr) {

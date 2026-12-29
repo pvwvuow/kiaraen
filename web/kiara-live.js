@@ -296,9 +296,10 @@
      records {t: epochDay, n: forgivenCount} so the union sync cannot
      resurrect the forgiven copy from the bot/other device. A mistake is
      suppressed when it is older than the forgiveness, or same-day with
-     exactly the forgiven count (that IS the forgiven copy); a same-day
-     mistake with a different count was made after the forgiveness and
-     survives. A fresh miss clears the tombstone (addMistake). */
+     a count at or below the forgiven count (the forgiven copy itself, or
+     a stale lower-count copy of it); only a same-day count ABOVE the
+     forgiven count was made after the forgiveness and survives. A fresh
+     miss clears the tombstone (addMistake). */
   function delM() {
     if (!ST.del || typeof ST.del !== 'object') ST.del = {bm: {}, my: {}, aw: {}, m: {}};
     if (!ST.del.m || typeof ST.del.m !== 'object' || Array.isArray(ST.del.m)) ST.del.m = {};
@@ -308,7 +309,7 @@
     var d = delM()[en];
     if (!d || !d.t || !m) return false;
     var mt = m.t || 0;
-    return mt < d.t || (mt === d.t && (m.n || 0) === d.n);
+    return mt < d.t || (mt === d.t && (m.n || 0) <= d.n);
   }
   function forgiveMistake(en, day) {
     var m = ST.m[en];
@@ -525,10 +526,13 @@
   function unitMark(book, unit) {
     var ws = unitEntries(book, unit);
     if (!ws.length || !ws.every(function (e) { return !!ST.w[e.lemma]; })) return '';
-    if (ws.some(function (e) { return !!ST.m[e.lemma]; })) return '❌';
     var u = ST.u[lessonId(book, unit)];
-    if (u && u.p === 1) return '✅⭐';
+    /* ❌ is a test verdict: a failed test, or a passed unit with a later
+       mistake. A mistake picked up before any test (review / ordinary
+       quiz) does not turn a read-only 📝 unit into ❌. */
     if (u && u.p === 0) return '❌';
+    if (u && u.p === 1)
+      return ws.some(function (e) { return !!ST.m[e.lemma]; }) ? '❌' : '✅⭐';
     return '📝';
   }
   /* Bot-identical structure (Mohammad 2026-12-27: «جفتشون یه شکل باشه»):
@@ -540,19 +544,31 @@
       words.push(e); if (ST.w[e.lemma]) seen++;
     });
     if (seen !== words.length) return '';
-    var tests = [];
+    /* same rule as unitMark, per unit: ❌ only for a failed test or a
+       passed unit carrying a later mistake — a pre-test mistake in a
+       read-only unit keeps the volume at 📝 */
+    var allPassed = true;
     for (var n = 1; n <= 30; n++) {
-      var r = ST.u[lessonId(book, n)]; tests.push(r ? r.p === 1 : null);
+      var r = ST.u[lessonId(book, n)];
+      if (r && r.p === 0) return '❌';
+      if (!r || r.p !== 1) { allPassed = false; continue; }
+      if (unitEntries(book, n).some(function (e) { return !!ST.m[e.lemma]; }))
+        return '❌';
     }
-    if (words.some(function (e) { return !!ST.m[e.lemma]; }) ||
-        tests.some(function (t) { return t === false; })) return '❌';
-    return tests.every(Boolean) ? '✅⭐' : '📝';
+    return allPassed ? '✅⭐' : '📝';
   }
+  /* one learned gate everywhere (stats total, per-book, words book
+     progress): b>=1, manual adds need a real review (rp>=2). Counting
+     merely-seen (b:0) words + duplicate lemmas across units made the
+     words page disagree with stats (۱۰۲ vs ۱۰۱). */
+  function isLearned(w) { return !!(w && w.b >= 1 && (!w.mn || (w.rp || 0) >= 2)); }
   function bookList() {
     return BOOKS.map(function (book) {
-      var done = 0, total = 0;
+      var done = 0, total = 0, seenLemma = {};
       for (var u = 1; u <= 30; u++) unitEntries(book, u).forEach(function (e) {
-        total++; if (ST.w[e.lemma]) done++;
+        if (seenLemma[e.lemma]) return; /* duplicate lemma in a later unit */
+        seenLemma[e.lemma] = 1; total++;
+        if (isLearned(ST.w[e.lemma])) done++;
       });
       var mk = volumeMark(book);
       return {book: book, label: (mk ? mk + ' ' : '') + bookLabel(book),
@@ -562,11 +578,14 @@
   function unitList(book) {
     var out = [];
     for (var n = 1; n <= 30; n++) {
-      var ws = unitEntries(book, n);
-      var done = ws.filter(function (e) { return !!ST.w[e.lemma]; }).length;
+      var ws = unitEntries(book, n), seenLemma = {}, uniq = [];
+      ws.forEach(function (e) {
+        if (!seenLemma[e.lemma]) { seenLemma[e.lemma] = 1; uniq.push(e); }
+      });
+      var done = uniq.filter(function (e) { return isLearned(ST.w[e.lemma]); }).length;
       var mk = unitMark(book, n);
       out.push({book: book, unit: n, lesson: lessonId(book, n), mark: mk,
-        done: done, total: ws.length,
+        done: done, total: uniq.length,
         label: (mk ? mk + ' ' : (done ? '▶️ ' : '')) + 'یونیت ' + fa(n)});
     }
     return out;
@@ -672,20 +691,19 @@
     var t = today(), learned = 0, mastered = 0, due = 0, per = {};
     Object.keys(ST.w).forEach(function (en) {
       var w = ST.w[en];
-      if (w.b >= 1 && (!w.mn || (w.rp || 0) >= 2)) learned++; /* manual add alone never counts learned */
+      if (isLearned(w)) learned++; /* manual add alone never counts learned */
       if (w.b >= 4) mastered++;
       if (w.d <= t) due++;
     });
     BOOKS.forEach(function (book) {           // per book (the curriculum)
-      var n = 0, seen = 0, total = 0, unitsDone = 0;
+      var n = 0, seen = 0, total = 0, unitsDone = 0, seenLemma = {};
       for (var u = 1; u <= 30; u++) {
         if (unitMark(book, u) === '✅⭐') unitsDone++;
         unitEntries(book, u).forEach(function (e) {
-          total++;
+          if (seenLemma[e.lemma]) return; /* duplicate lemma: count once */
+          seenLemma[e.lemma] = 1; total++;
           var w = ST.w[e.lemma];
-          /* same manual-add gate as the total: a typed-in book word is
-             not «learned» for its book until a real review (rp >= 2) */
-          if (w) { seen++; if (w.b >= 1 && (!w.mn || (w.rp || 0) >= 2)) n++; }
+          if (w) { seen++; if (isLearned(w)) n++; }
         });
       }
       per[book] = {learned: n, seen: seen, total: total, unitsDone: unitsDone};
@@ -693,9 +711,12 @@
     var perLv = {};                            // supplementary CEFR bank
     LV.forEach(function (lv) {
       var list = K.KBW[lv] || [], n = 0, seen = 0;
-      list.forEach(function (e) { var w = ST.w[normWord(e[0])];
-        if (w) { seen++; if (w.b >= 1 && (!w.mn || (w.rp || 0) >= 2)) n++; } });
-      perLv[lv] = {learned: n, seen: seen, total: list.length};
+      var seenLemma = {};
+      list.forEach(function (e) { var lemma = normWord(e[0]);
+        if (seenLemma[lemma]) return; seenLemma[lemma] = 1;
+        var w = ST.w[lemma];
+        if (w) { seen++; if (isLearned(w)) n++; } });
+      perLv[lv] = {learned: n, seen: seen, total: Object.keys(seenLemma).length};
     });
     var pos = currentPos();
     cache = {learned: learned, mastered: mastered, due: due, per: per, perLv: perLv,
@@ -851,6 +872,10 @@
      Streamed audio itself tries several hosts: translate.google.com is
      unreachable on some networks where the others work. */
   var sayAudio = null, saySeq = 0;
+  /* text of the latest native-TTS request still awaiting its verdict:
+     a late KL.sayFailed for an older word must not play over the word
+     the user has since tapped (native reports only the text) */
+  var sayWant = '';
   function sayUrls(t) {
     var q = encodeURIComponent(t);
     return [
@@ -869,18 +894,24 @@
         K.toast('صدای تلفظ پخش نشد؛ اینترنت رو چک کن');
         return;
       }
+      var failed = false, hangT = 0;
+      var next = function () { if (!failed) { failed = true; clearTimeout(hangT); attempt(); } };
       try {
         if (sayAudio) { sayAudio.pause(); sayAudio = null; }
         var a = new Audio(urls[i++]);
         sayAudio = a;
         a.playbackRate = rate;
-        var failed = false;
-        var next = function () { if (!failed) { failed = true; attempt(); } };
         a.onerror = next;
-        a.onplaying = function () { KL.sayOk('online'); };
+        /* a host that hangs (no error, no audio) must fall through to
+           the next host instead of stalling pronunciation forever */
+        hangT = setTimeout(next, 4000);
+        a.onplaying = function () {
+          if (failed) return;
+          clearTimeout(hangT); KL.sayOk('online');
+        };
         var p = a.play();
         if (p && p.catch) p.catch(next);
-      } catch (e) { attempt(); }
+      } catch (e) { next(); }
     }
     attempt();
   }
@@ -899,14 +930,19 @@
   KL.sayFailed = function (t) {
     if (window.KDiag) KDiag('tts', false, 'native-failed', {count: String(t||'').length});
     t = String(t || '').trim();
-    if (t) sayOnline(t, RATES[ST.set.rate] || 0.95);
+    /* token check: only the latest native request may fall back online;
+       a late failure for an older word (or after stopSay) stays silent */
+    if (!t || t !== sayWant) return;
+    sayWant = '';
+    sayOnline(t, RATES[ST.set.rate] || 0.95);
   };
   KL.say = function (t) {
     t = String(t || '').trim();
     if (!t) return;
     var rate = RATES[ST.set.rate] || 0.95;
+    sayWant = '';
     if (N && N.speak) {
-      try { if (N.speak(t, rate) !== false) return; } catch (e) {}
+      try { if (N.speak(t, rate) !== false) { sayWant = t; return; } } catch (e) {}
     }
     if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
       try {
@@ -919,6 +955,7 @@
     sayOnline(t, rate);
   };
   KL.sayQueue = function (words) {
+    sayWant = ''; /* a queued read supersedes any pending single word */
     var rate = RATES[ST.set.rate] || 0.95;
     if (N && N.speakQueue) {
       try { if (N.speakQueue(JSON.stringify(words), rate) !== false) return; } catch (e) {}
@@ -937,7 +974,7 @@
     sayOnline(words.join(', '), rate);
   };
   KL.stopSay = function () {
-    saySeq++;
+    saySeq++; sayWant = '';
     if (N && N.stopSpeak) { try { N.stopSpeak(); } catch (e) {} }
     try { speechSynthesis.cancel(); } catch (e) {}
     if (sayAudio) { try { sayAudio.pause(); } catch (e) {} sayAudio = null; }
@@ -1281,10 +1318,21 @@
       });
     }, 0);
   }
+  /* startQuiz can refuse to build (pool too small / duplicate meanings)
+     and stay on the current screen: the kind/placement flags set before
+     the call must not leak into the next unrelated quiz */
+  function quizEntered() {
+    var q = $('#scr-quiz'), d = $('#q-done');
+    /* q-done still showing = a restart from the result screen whose
+       build failed; the quiz screen alone would read as entered */
+    return !!(q && q.classList && q.classList.contains('on') &&
+      !(d && d.classList && d.classList.contains('on')));
+  }
   function startMistakesQuiz() {
     if (!mistakeCount()) { K.toast('هنوز اشتباهی ثبت نشده'); return; }
     mquiz = true; qkind = 'mistakes'; qlog = [];
     K.startQuiz(null, 'آزمون اشتباهات');
+    if (!quizEntered()) { mquiz = false; qkind = 'quiz'; qlog = []; }
   }
   function startLessonQuiz() {
     /* immediate unit test: 10 questions sampled from the whole 20-word unit */
@@ -1293,6 +1341,7 @@
     if (ws.length < 4) { K.toast('اول درس رو کامل ببین، بعد آزمونش'); return; }
     qkind = sess.unit ? 'unit' : 'quiz'; qlog = []; quizFromLesson = true;
     K.startQuiz(ws, 'آزمون درس');
+    if (!quizEntered()) { qkind = 'quiz'; quizFromLesson = false; qlog = []; }
   }
   /* called by the quiz-override patch inside startQuiz: builds the whole
      mistakes-only quiz (targets = mistakes, distractors = level bank) */
@@ -1342,6 +1391,7 @@
     });
     placement = true; qlog = [];
     K.startQuiz(pool, 'تعیین سطح');
+    if (!quizEntered()) { placement = false; qlog = []; }
   }
   function finishPlacement() {
     placement = false;
@@ -1634,9 +1684,12 @@
     if (p) { p.value = ST.phone || ''; p.placeholder = '۰۹۱۲ ۰۰۰ ۰۰۰۰'; }
   }
   function applyMy() {
-    if (!ST.my) { ST.my = K.MYCOLLS.map(function (m) { return m.n; }); return; }
+    /* my:null = never chosen: empty shelf. The prototype's invented
+       سفر+مکالمه defaults must not become the user's collections
+       (keep ST.my null so sync does not treat it as a deliberate []). */
+    var my = Array.isArray(ST.my) ? ST.my : [];
     K.MYCOLLS.length = 0;
-    ST.my.forEach(function (n) {
+    my.forEach(function (n) {
       var d = K.DISCOVER.filter(function (x) { return x.n === n; })[0];
       if (d) K.MYCOLLS.push({n: d.n, c: d.c, img: d.img});
     });
@@ -1794,8 +1847,39 @@
     /* hidden: stop the clock, or a later pagehide credits hidden minutes */
     t0 = hidden ? 0 : (ACTIVE[tScr] ? Date.now() : 0);
   }
+  /* plain go() to a session screen with no session behind it showed
+     the empty prototype (سوال ۱ از ۵ with no word, ۰ از ۰ topic, empty
+     level). Proper entries populate first (startQuiz/openTopic/
+     openLevel), so an unpopulated screen means no session: redirect
+     to its parent entry instead. */
+  function quizHasSession() {
+    var done = $('#q-done');
+    if (done && done.classList && done.classList.contains('on')) return true;
+    var w = $('#q-word'), opts = $('#q-opts');
+    return !!(w && (w.textContent || '').trim() &&
+      opts && opts.children && opts.children.length >= 2);
+  }
+  function topicHasSession() {
+    var tp = K.topic ? K.topic() : null;
+    return !!(tp && tp.words && tp.words.length);
+  }
+  function levelHasSession() {
+    var idx = $('#lv-index'), desc = $('#lv-desc');
+    return !!((idx && idx.children && idx.children.length) ||
+      (desc && (desc.textContent || '').trim()));
+  }
   KL.beforeGo = function (scr, push) {
     var cur = $('.scr.on'), from = cur ? cur.id.replace('scr-', '') : '';
+    /* bottom-nav / plain go('words') always lands on the book list,
+       never back inside a stale جلد/یونیت drill-down (back, push===false,
+       keeps the drill-down place) */
+    if (scr === 'words' && push !== false &&
+        window.KiaraPages && KiaraPages.resetWords) {
+      try { KiaraPages.resetWords(); } catch (e) {}
+    }
+    if (scr === 'quiz' && push !== 'hash' && !quizHasSession()) return 'home';
+    if (scr === 'topic' && !topicHasSession()) return 'colls';
+    if (scr === 'level' && !levelHasSession()) return 'words';
     /* leaving the quiz mid-way cancels its kind/placement/qlog — also via
        Back (push===false), or the next unrelated quiz earns the unit tick */
     if (from === 'quiz' && scr !== 'quiz') { placement = false; qkind = 'quiz'; mquiz = false; qlog = []; }
@@ -2143,8 +2227,13 @@
         t: isFinite(+v.t) ? Math.max(0, Math.floor(+v.t)) : 0};
       if (!IX[en] && manualDeleted(en)) return;
       if (mistakeSuppressed(en, v)) return; /* forgiven copy stays forgiven */
-      if (!cur) ST.m[en] = {n: v.n || 1, t: v.t || 0};
-      else { cur.n = Math.max(cur.n || 0, v.n || 0); cur.t = Math.max(cur.t || 0, v.t || 0); }
+      /* keep ONE real record (later day wins, tie = higher count):
+         max(n)+max(t) Frankensteined a count onto a day it never had,
+         which could jump over a same-day forgiveness tombstone and
+         resurrect a forgiven mistake */
+      if (!cur || (v.t || 0) > (cur.t || 0) ||
+          ((v.t || 0) === (cur.t || 0) && (v.n || 0) > (cur.n || 0)))
+        ST.m[en] = {n: v.n || 1, t: v.t || 0};
     });
     var pMarked = plainObj(p.marked);
     Object.keys(pMarked).forEach(function (raw) {
@@ -2403,9 +2492,10 @@
   safe(function () {
     var cur = $('.scr.on');
     if (cur && /scr-(learn|review|quiz)$/.test(cur.id)) K.go('home', false);
-    /* #topic deep-link/reload has no topic context — land on its parent
-       (words) instead of an empty topic page. */
-    else if (cur && cur.id === 'scr-topic') K.go('words', false);
+    /* #topic/#level deep-link/reload with no session context — land on
+       the parent entry instead of an empty page. */
+    else if (cur && cur.id === 'scr-topic' && !topicHasSession()) K.go('colls', false);
+    else if (cur && cur.id === 'scr-level' && !levelHasSession()) K.go('words', false);
   });
   /* model surface for tests (scripts/web/test_live.js) */
   KL._t = {state: function () { return ST; }, unitMark: unitMark, currentPos: currentPos,
@@ -2417,6 +2507,7 @@
     toggleBm: toggleBm, quizXpAward: quizXpAward,
     startLearn: startLearn, startLessonQuiz: startLessonQuiz,
     startMistakesQuiz: startMistakesQuiz, restartQuiz: restartQuiz,
+    startPlacement: startPlacement,
     sess: function () { return sess; },
     qkind: function () { return qkind; }, streak: streak, today: today,
     pops: function () { return pops; }, pop: pop, sayUrls: sayUrls,
@@ -2426,6 +2517,20 @@
     startUnit: function (book, unit) {
       if (!(book >= 1 && book <= 6 && unit >= 1 && unit <= 30)) return false;
       pendingUnit = {book: book, unit: unit}; return true;
+    },
+    /* آزمون یونیت button: start that unit's test directly (the button
+       only shows once the unit is fully read) instead of reopening
+       the flashcards. Sets the session to THIS unit, then the same
+       immediate 10Q unit test as after reading. */
+    startUnitQuiz: function (book, unit) {
+      if (!(book >= 1 && book <= 6 && unit >= 1 && unit <= 30)) return false;
+      var ws = unitEntries(book, unit);
+      if (!ws.length || !ws.every(function (e) { return !!ST.w[e.lemma]; })) {
+        K.toast('اول لغت‌های این یونیت رو بخون، بعد آزمونش'); return false;
+      }
+      if (!startLearn('unit', {book: book, unit: unit})) return false;
+      startLessonQuiz();
+      return quizEntered();
     }};
   safe(function () {
     var stash = null;

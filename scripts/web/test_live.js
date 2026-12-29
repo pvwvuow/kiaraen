@@ -40,7 +40,8 @@ function loadApp(seed) {
     }
     units.push(words);
   }
-  const rec = { toasts: [], quizzes: [], learn: null, topics: [], listeners: {} };
+  const rec = { toasts: [], quizzes: [], learn: null, topics: [], listeners: {},
+    quizOn: false, failQuiz: false };
   global.addEventListener = (ev, fn) => {
     (rec.listeners[ev] = rec.listeners[ev] || []).push(fn);
   };
@@ -49,7 +50,8 @@ function loadApp(seed) {
   global.localStorage = { _d: seed ? { 'kiara.v1': JSON.stringify(seed) } : {},
     getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; } };
   global.document = {
-    querySelector: () => dummyEl(),
+    querySelector: (sel) => sel === '#scr-quiz'
+      ? { classList: { contains: () => rec.quizOn } } : dummyEl(),
     querySelectorAll: (sel) => {
       if (sel === '#q-hearts img') return hearts.map(h => ({ classList: { contains: () => h.dim } }));
       if (sel === '#q-hearts img.dim') return hearts.filter(h => h.dim);
@@ -73,7 +75,10 @@ function loadApp(seed) {
     renderMy: () => {}, renderColls: () => {},
     topic: () => ({ words: [], title: '' }), level: () => null, learnWord: () => null,
     setLearn: (arr) => { rec.learn = arr; }, setReview: () => {},
-    startQuiz: (words, title) => rec.quizzes.push({ words, title }),
+    startQuiz: (words, title) => {
+      rec.quizzes.push({ words, title });
+      rec.quizOn = !rec.failQuiz; /* failQuiz simulates a refused build */
+    },
   };
   delete global.KiaraNative; delete global.KiaraSync;
   eval(SRC);
@@ -252,7 +257,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const gradle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'build.gradle.kts'), 'utf8');
   const vn = (gradle.match(/versionName\s*=\s*"([^"]+)"/) || [])[1];
   const faVn = vn.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
-  for (const f of ['kiara-app.html', 'kiara-pages.js']) {
+  for (const f of ['kiara-app.html', 'kiara-pages.js', 'kiara-auth.js']) {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'web', f), 'utf8');
     eq(src.includes(vn) || src.includes(faVn), true, `web version in ${f} matches versionName ${vn}`);
     eq(/نسخه‌ی [۰-۹]+\.[۰-۹]+\.[۰-۹]+/.test(src) && !src.includes('نسخه‌ی ' + faVn), false,
@@ -913,20 +918,24 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   sti.m.banana = {n: 2, t: tdi};
   sti.m.cherry = {n: 1, t: tdi};
   sti.m.date = {n: 1, t: tdi};
+  sti.m.elder = {n: 3, t: tdi};
   ti.applySyncPayload({extra: {del: {bm: {}, my: {}, aw: {}, m: {
     apple: {t: tdi - 1, n: 2}, banana: {t: tdi, n: 2},
     cherry: {t: tdi, n: 2}, date: {t: tdi - 1, n: 5},
+    elder: {t: tdi, n: 2},
     broken: {t: 0, n: 1}, junk: 'x'}}}});
   eq(sti.m.apple, undefined, 'imported del.m suppresses older local mistake');
   eq(sti.m.banana, undefined, 'imported del.m suppresses same-day forgiven count');
-  eq(!!sti.m.cherry, true, 'same-day different-count mistake survives import');
+  eq(sti.m.cherry, undefined,
+    'same-day lower-count stale mistake is suppressed, not resurrected');
+  eq(!!sti.m.elder, true, 'same-day count above forgiven survives import');
   eq(!!sti.m.date, true, 'mistake newer than tombstone survives import');
   eq(sti.del.m.date, undefined, 'spent tombstone cleared by newer mistake');
   eq(sti.del.m.broken, undefined, 'invalid del.m entries are dropped');
   eq(sti.del.m.junk, undefined, 'non-object del.m entries are dropped');
-  ti.applySyncPayload({mistakes: {cherry: {n: 2, t: tdi}}});
-  eq(sti.m.cherry.n, 1,
-    'stale forgiven copy does not inflate a surviving same-day mistake');
+  ti.applySyncPayload({mistakes: {elder: {n: 2, t: tdi}}});
+  eq(sti.m.elder.n, 3,
+    'stale forgiven copy does not replace a surviving same-day mistake');
 
   /* unit-pass cleanup is strict >: same-day-after-pass survives, and the
      cleaned pre-pass mistake leaves a tombstone at the pass day */
@@ -1191,7 +1200,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'web', 'kiara-pages.js'), 'utf8');
   eq(pages.includes("normFa(r.getAttribute('data-name')).indexOf(qf)"), true,
     'collection discover search compares normalised names');
-  eq(pages.includes("normFa(r.getAttribute('data-coll')).indexOf(qf)"), true,
+  eq(pages.includes("normFa(name).indexOf(qf)") &&
+     pages.includes("r.getAttribute('data-coll')"), true,
     'collection shelf search compares normalised names');
   const normFaSrc = (pages.match(/function normFa\(s\) \{[\s\S]*?\n  \}/) || [])[0];
   eq(!!normFaSrc, true, 'pages normFa present');
@@ -1475,6 +1485,175 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const { KL } = loadApp();
   eq(KL._t.sayUrls('happy').length >= 3, true, 'sayUrls tries several hosts');
   eq(KL._t.sayUrls('happy')[0].includes('q=happy'), true, 'sayUrls encodes the word');
+}
+/* ── 2026-12-29 bug batch regressions ── */
+{
+  /* startQuiz refusing to build must not leak kind/placement/mquiz */
+  const a = loadApp(); const T = a.KL._t;
+  readLesson(a.KL, a.rec);
+  a.rec.failQuiz = true;
+  T.startLessonQuiz();
+  eq(T.qkind(), 'quiz', 'failed unit-quiz build resets qkind');
+  a.KL.onAnswer({ w: 'w0' }, false);
+  T.startMistakesQuiz();
+  eq(T.qkind(), 'quiz', 'failed mistakes-quiz build resets qkind');
+  T.startPlacement();
+  eq(a.KL.isPlacement(), false, 'failed placement build resets placement');
+  a.rec.failQuiz = false;
+  T.startLessonQuiz();
+  eq(T.qkind(), 'unit', 'entered unit quiz keeps its kind');
+  T.startPlacement();
+  eq(a.KL.isPlacement(), true, 'entered placement keeps placement');
+}
+{
+  /* pre-test mistake: read-only unit/volume stay 📝, ❌ is a test verdict */
+  const w = {};
+  for (let i = 0; i < 40; i++) w['w' + i] = { b: 1, d: 1, t: 1, l: 'A1', f: 'x' };
+  for (let u = 3; u <= 30; u++) for (let i = 0; i < 20; i++)
+    w[`f1u${u}w${i}`] = { b: 1, d: 1, t: 1, l: 'A1', f: 'x' };
+  const a = loadApp({ w, m: { w0: { n: 1, t: 1 } }, u: {} });
+  const T = a.KL._t, ST = T.state();
+  eq(T.unitMark(1, 1), '📝', 'read-all + pre-test mistake is 📝 not ❌');
+  eq(T.volumeMark(1), '📝', 'volume with only pre-test mistakes is 📝');
+  ST.u['b1u01'] = { p: 1, s: 8, t: 2 };
+  eq(T.unitMark(1, 1), '❌', 'passed unit + mistake is ❌');
+  eq(T.volumeMark(1), '❌', 'volume with passed-unit mistake is ❌');
+  delete ST.m['w0'];
+  ST.u['b1u01'] = { p: 0, s: 5, t: 2 };
+  eq(T.unitMark(1, 1), '❌', 'failed test record is ❌');
+  eq(T.volumeMark(1), '❌', 'volume with failed unit is ❌');
+  ST.u['b1u01'] = { p: 1, s: 8, t: 2 };
+  eq(T.unitMark(1, 1), '✅⭐', 'passed unit without mistake is ✅⭐');
+  eq(T.volumeMark(1), '📝', 'volume not all passed is 📝');
+}
+{
+  /* tombstone: stale lower same-day count stays forgiven; merge keeps
+     one real record instead of max(n)+max(t) */
+  const word = { b: 1, d: 1, t: 1, l: 'A1', f: 'x' };
+  const a = loadApp({ w: { w0: word, w1: word }, m: { w1: { n: 2, t: 100 } },
+    del: { bm: {}, my: {}, aw: {}, m: { w0: { t: 100, n: 5 } } } });
+  const T = a.KL._t, ST = T.state();
+  T.applySyncPayload({ mistakes: { w0: { n: 3, t: 100 } } });
+  eq(ST.m['w0'], undefined, 'stale lower same-day mistake stays forgiven');
+  T.applySyncPayload({ mistakes: { w0: { n: 6, t: 100 } } });
+  eq(ST.m['w0'] && ST.m['w0'].n, 6, 'same-day count above forgiven survives');
+  T.applySyncPayload({ mistakes: { w1: { n: 9, t: 99 } } });
+  eq(ST.m['w1'].n + '/' + ST.m['w1'].t, '2/100',
+    'mistake merge keeps later-day record whole');
+  T.applySyncPayload({ mistakes: { w1: { n: 1, t: 101 } } });
+  eq(ST.m['w1'].n + '/' + ST.m['w1'].t, '1/101',
+    'mistake merge takes newer day even with lower count');
+  T.applySyncPayload({ mistakes: { w1: { n: 3, t: 101 } } });
+  eq(ST.m['w1'].n, 3, 'mistake merge tie takes higher count');
+}
+{
+  const root = path.join(__dirname, '..', '..');
+  const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+  const html = read('web/kiara-app.html'), pages = read('web/kiara-pages.js');
+  const live = read('web/kiara-live.js'), auth = read('web/kiara-auth.js');
+  eq(html.includes('qgen++; qpend = null; qlock = true;'), true,
+    'leaving quiz cancels pending advance');
+  eq(html.includes("getElementById('scr-quiz').classList.contains('on')"), true,
+    'quiz answer timer checks the screen');
+  const gn = pages.slice(pages.indexOf('function goNext()'));
+  eq(gn.slice(0, 400).includes('tapGuard()'), true,
+    'goNext applies the double-tap guard');
+  eq(html.includes('data-t="۲۱:۰۰"'), true, 'reminder chips include 21:00');
+  eq(live.includes('hangT = setTimeout(next, 4000)'), true,
+    'sayOnline hanging host falls through to next host');
+  eq(live.includes('t !== sayWant'), true,
+    'sayFailed ignores late failure for an older word');
+  const gradle = read('app/build.gradle.kts');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '29', 'gradle versionCode 29');
+  eq(auth.includes('KiaraNative.appVersionCode() : 29'), true,
+    'diag fallback versionCode is current');
+}
+
+{
+  /* UI bugs 2026-12-29: empty session screens, words reset, counts,
+     settings duplicates, shelf search, unit pill/test, default colls */
+  const a = loadApp(); const T = a.KL._t;
+  eq(a.KL.beforeGo('quiz'), 'home', 'plain go(quiz) with no session lands home');
+  eq(a.KL.beforeGo('topic'), 'colls', 'plain go(topic) with no session lands colls');
+  eq(a.KL.beforeGo('level'), 'words', 'plain go(level) with no session lands words');
+  eq(a.KL.beforeGo('quiz', false), 'home', 'back to empty quiz lands home');
+  global.KIARA.topic = () => ({ words: [['x', 'y']], title: 't' });
+  eq(a.KL.beforeGo('topic'), undefined, 'go(topic) with a session passes');
+  const origQS = global.document.querySelector;
+  global.document.querySelector = (sel) => {
+    if (sel === '#q-word') return { textContent: 'apple' };
+    if (sel === '#q-opts') return { children: [{}, {}, {}, {}] };
+    if (sel === '#lv-desc') return { textContent: 'desc' };
+    if (sel === '#lv-index') return { children: [{}] };
+    return origQS(sel);
+  };
+  eq(a.KL.beforeGo('quiz'), undefined, 'go(quiz) with a live question passes');
+  eq(a.KL.beforeGo('level'), undefined, 'go(level) after openLevel passes');
+  global.document.querySelector = origQS;
+  let resets = 0;
+  global.KiaraPages = { resetWords: () => { resets++; } };
+  a.KL.beforeGo('words');
+  eq(resets, 1, 'plain go(words) resets the drill-down');
+  a.KL.beforeGo('words', false);
+  eq(resets, 1, 'back to words keeps the drill-down place');
+  delete global.KiaraPages;
+  /* my:null = empty shelf, no invented سفر+مکالمه */
+  eq(T.state().my, null, 'my:null stays null (never chosen)');
+  eq(global.KIARA.MYCOLLS.length, 0, 'my:null renders an empty shelf');
+  const aMy = loadApp({ my: ['سلامت'] });
+  eq(global.KIARA.MYCOLLS.map(m => m.n).join(','), 'سلامت',
+    'chosen collections still render on the shelf');
+  /* book progress: learned gate + dedup lemmas, same as stats() */
+  const seedW = {
+    w0: { b: 0, d: 1, t: 1, l: 'A1', f: 'x' },
+    w1: { b: 1, d: 1, t: 1, l: 'A1', f: 'x' },
+    w2: { b: 1, d: 1, t: 1, l: 'A1', f: 'x', mn: 1, rp: 1, e: 2.5, iv: 1 },
+    w3: { b: 1, d: 1, t: 1, l: 'A1', f: 'x', mn: 1, rp: 2, e: 2.5, iv: 3 },
+  };
+  const aB = loadApp({ w: seedW }); const TB = aB.KL._t;
+  global.KCURR.units[1][0] = ['w1', 'معنی1', 'n']; /* duplicate lemma, unit 2 */
+  eq(TB.bookList()[0].done, 2, 'book progress counts learned only, deduped');
+  eq(TB.bookList()[0].total, 599, 'book total dedups duplicate lemmas');
+  eq(TB.unitList(1)[0].done, 2, 'unit progress uses the learned gate');
+  TB.startLearn('main'); /* clears the stats cache */
+  eq(TB.stats().learned, 2, 'stats learned agrees with book progress');
+  eq(TB.stats().per[1].learned, 2, 'per-book learned dedups duplicates');
+  eq(TB.stats().per[1].total, 599, 'per-book total dedups duplicates');
+  /* آزمون یونیت starts the unit quiz directly, only once read */
+  const readW = {};
+  for (let i = 0; i < 20; i++) readW['w' + i] = { b: 0, d: 1, t: 1, l: 'A1', f: 'x' };
+  const aU = loadApp({ w: readW }); const TU = aU.KL._t;
+  eq(TU.startUnitQuiz(1, 2), false, 'unit quiz refuses an unread unit');
+  eq(TU.startUnitQuiz(1, 1), true, 'unit quiz starts for a read unit');
+  eq(TU.qkind(), 'unit', 'unit quiz is the unit test kind');
+  eq(TU.sess().unit.unit, 1, 'unit quiz session is that unit');
+  eq(aU.rec.quizzes[aU.rec.quizzes.length - 1].words.length, 20,
+    'unit quiz pool is the whole unit');
+  const root = path.join(__dirname, '..', '..');
+  const pages = fs.readFileSync(path.join(root, 'web', 'kiara-pages.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web', 'kiara-app.html'), 'utf8');
+  eq(pages.includes('fa(sess.unit.book)') && pages.includes('fa(sess.unit.unit)'),
+    true, 'learn pill labels the session unit, not current position');
+  eq(pages.includes('KL._t.startUnitQuiz(lessonView.book, lessonView.unit)'),
+    true, 'آزمون یونیت button starts the quiz, not flashcards');
+  eq(pages.includes('el._resetLessons') && pages.includes('resetWords'),
+    true, 'words drill-down reset is wired');
+  eq(pages.includes("shelfEl.scrollLeft = 0"), true,
+    'shelf search brings the matching card back into view');
+  const settings = pages.slice(pages.indexOf('function buildSettings()'),
+    pages.indexOf('function buildHelp()'));
+  eq((settings.match(/بررسی آپدیت<\/button>/g) || []).length, 1,
+    'settings shows بررسی آپدیت once (the button)');
+  eq(settings.includes('<b>بررسی آپدیت</b>'), false,
+    'settings update heading is not a second بررسی آپدیت');
+  eq(settings.includes('kp-ver'), false,
+    'settings has no duplicate version footer');
+  eq(settings.includes('isVersionRow'), true,
+    'settings overlay drops the mirrored version row');
+  eq((settings.match(/data-update-cur/g) || []).length, 1,
+    'settings shows the version once (update card)');
+  eq(html.includes('if ((e[4] & (1 << ci)) && !seen[e[0]])'), true,
+    'collection card counts dedup like the topic list');
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall ok');
 process.exit(failures ? 1 : 0);

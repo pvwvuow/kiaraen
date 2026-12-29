@@ -161,6 +161,9 @@
       }
     }
     function goNext() {
+      /* same double-tap lock as بلدم/بلد نیستم: a second tap landing on
+         the next frontier card would grade a word never seen (+XP) */
+      if (!tapGuard()) return;
       /* browsing forward over already-graded cards never re-grades;
          at the frontier «بعدی» is the «بلدم» advance */
       if (window.KIARA && KIARA.learnNextBrowse && KIARA.learnNextBrowse()) {
@@ -339,6 +342,11 @@
           var sess = KL._t.sess && KL._t.sess();
           if (sess && !sess.unit)
             return txt($('#scr-learn .shead b')) || 'فلش‌کارت مجموعه';
+          /* the session's unit, not lessonInfo's current position:
+             drilling into یونیت ۵ while the lesson sits at یونیت ۲
+             labelled the cards with the wrong unit */
+          if (sess && sess.unit)
+            return 'جلد ' + fa(sess.unit.book) + ' · یونیت ' + fa(sess.unit.unit);
           var li = KL._t.lessonInfo();
           return 'جلد ' + fa(li.book) + ' · یونیت ' + fa(li.unit);
         } catch (e) { return 'درس امروز'; }
@@ -490,11 +498,21 @@
           r.style.display = show ? '' : 'none';
           if (show) hits++;
         });
+        var shelfHits = 0;
         $$('[data-shelf] .kp-coll', el).forEach(function (r) {
-          var show = !q || (!!qf && normFa(r.getAttribute('data-coll')).indexOf(qf) >= 0);
+          /* a matching مجموعه‌های من card must stay visible (سفر):
+             compare the card's own name, not only data-coll */
+          var name = r.getAttribute('data-coll') || txt($('b', r));
+          var show = !q || (!!qf && normFa(name).indexOf(qf) >= 0);
           r.style.display = show ? '' : 'none';
-          if (show && q) hits++;
+          if (show && q) { hits++; shelfHits++; }
         });
+        /* hiding the cards before the match left the shelf scrolled
+           past it (scroll-snap/RTL offset): bring the match back */
+        if (shelfHits || !q) {
+          var shelfEl = $('[data-shelf]', el);
+          if (shelfEl) shelfEl.scrollLeft = 0;
+        }
         var empty = $('[data-search-empty]', el);
         if (empty) empty.style.display = q && !hits ? '' : 'none';
       });
@@ -517,6 +535,8 @@
     var lessonView = {book: 0, unit: 0};
     function renderLessons() {
       var box = $('[data-lessons]', el); if (!box || !window.KL || !KL._t.bookList) return;
+      /* standard app bar for drill-down: back at TOP with جلد/یونیت title,
+         never a bottom برگشت row (Mohammad 2026-12-28) */
       var topEl = $('.kp-top', el);
       if (topEl) {
         if (!lessonView.book) {
@@ -560,8 +580,7 @@
           '<div class="kp-books">' + units.map(function (u) {
             return '<button class="kp-book" data-unit="' + u.unit + '">' +
               esc(u.label) + '</button>';
-          }).join('') + '</div>' +
-';
+          }).join('') + '</div>';
       } else {
         var entries = KL._t.unitEntries(lessonView.book, lessonView.unit);
         var st = KL._t.state();
@@ -582,8 +601,7 @@
           (read === entries.length
             ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
               '🎯 آزمون یونیت</button>' : '') +
-          '</div>' +
-';
+          '</div>';
       }
       $$('[data-book]', box).forEach(function (b) {
         b.addEventListener('click', function () {
@@ -606,11 +624,23 @@
       });
       var ttBtn = $('[data-unit-test]', box);
       if (ttBtn) ttBtn.addEventListener('click', function () {
-        /* unit test = read session then immediate 10Q (same tick rules) */
-        if (KL._t.startUnit(lessonView.book, lessonView.unit)) go('learn');
+        /* آزمون یونیت starts this unit's 10Q test directly — it used
+           to reopen the flashcards, so the label lied. The button
+           only shows once the unit is fully read. */
+        if (KL._t.startUnitQuiz) KL._t.startUnitQuiz(lessonView.book, lessonView.unit);
       });
     }
     el._renderLessons = renderLessons;
+    /* bottom-nav / go('words') (via KL.beforeGo) resets the drill-down
+       to the book list; back navigation does not call this */
+    el._resetLessons = function () {
+      if (!lessonView.book && !lessonView.unit) return;
+      lessonView = {book: 0, unit: 0};
+      el.scrollTop = 0;
+      var shelfEl = $('[data-shelf]', el);
+      if (shelfEl) shelfEl.scrollLeft = 0;
+      renderLessons();
+    };
     /* words overlay has no [data-guide] button (that lives on help):
        the unguarded listener threw here, buildAll swallowed it, and
        el._sync below was never assigned — درس‌به‌درس and مجموعه‌های من
@@ -1370,7 +1400,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.14';
+  var FALLBACK_VERSION = '0.10.15';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1538,7 +1568,7 @@
       '<div class="kp-sec"><h2>آپدیت برنامه</h2></div>' +
       '<section class="kp-card kp-update" data-update>' +
         '<div class="kp-update-head"><span class="ic">' + clay('sparkles') + '</span>' +
-        '<span class="meta"><b>بررسی آپدیت</b>' +
+        '<span class="meta"><b>به‌روزرسانی kiara</b>' +
         '<span data-update-cur>نسخهٔ فعلی: ' + esc(fa(currentVersion())) + '</span></span></div>' +
         '<p class="kp-update-status" data-update-status role="status" aria-live="polite">' +
         'آپدیت‌ها از GitHub Releases میان و همین‌جا دانلود و نصب می‌شن.</p>' +
@@ -1557,7 +1587,6 @@
         'خروج از حساب کاربری</button>' +
       '<button class="kp-btn kp-danger" data-delete-account>' + clay('lock') +
         'حذف حساب کاربری</button>' +
-      '<div class="kp-ver">kiara · نسخه‌ی ' + esc(fa(currentVersion())) + '</div>' +
       '<div class="kp-modal" data-modal hidden><div class="kp-sheet" role="dialog" aria-modal="true">' +
         '<div data-modal-body></div></div></div>';
     wireTop(el);
@@ -1642,6 +1671,11 @@
       });
     });
     function rows() { return $$('#scr-settings .mmain .mrow'); }
+    /* version is shown once, in the update card above; the mirrored
+       prototype نسخه‌ی برنامه row was the third copy */
+    function isVersionRow(r) {
+      return txt($('.mtxt b', r)) === 'نسخه‌ی برنامه';
+    }
     function rebuild() {
       var groups = [], cur = null;
       $$('#scr-settings .mmain > *').forEach(function (node) {
@@ -1650,7 +1684,7 @@
         } else if (node.classList.contains('mcard')) {
           if (!cur) { cur = {label: '', rows: []}; groups.push(cur); }
           $$('.mrow', node).forEach(function (r) {
-            if (r.style.display !== 'none') cur.rows.push(r);
+            if (r.style.display !== 'none' && !isVersionRow(r)) cur.rows.push(r);
           });
         }
       });
@@ -1714,7 +1748,9 @@
           txt($('.val', r)), r.style.display].join('|');
       }).join('~');
       if (sig !== setSig || $$('[data-row]', el).length !==
-          all.filter(function (r) { return r.style.display !== 'none'; }).length) {
+          all.filter(function (r) {
+            return r.style.display !== 'none' && !isVersionRow(r);
+          }).length) {
         setSig = sig; rebuild(); all = rows();
       }
       all.forEach(function (r, i) {
@@ -1932,5 +1968,8 @@
   if (document.readyState === 'loading')
     document.addEventListener('DOMContentLoaded', start);
   else start();
-  window.KiaraPages = {build: buildAll, sync: sync};
+  window.KiaraPages = {build: buildAll, sync: sync, resetWords: function () {
+    var w = $('#scr-words .kp');
+    if (w && w._resetLessons) w._resetLessons();
+  }};
 })();

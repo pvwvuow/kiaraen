@@ -349,7 +349,7 @@ html.kdark #scr-topic .kp .tbchip{color:#FFD34D}
 .kp-time-hero img{width:72px;height:72px;margin:0 auto 4px}
 .kp-time-hero .big{font-size:52px;font-weight:800;line-height:1.15}
 .kp-time-hero p{font-size:13px;font-weight:700;color:#7A5B00}
-.kp-times{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.kp-times{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:14px}
 .kp-time{background:var(--kp-card);border:2px solid var(--kp-line);border-radius:999px;
   box-shadow:var(--kp-shadow);padding:13px 2px;font-size:15px;font-weight:800}
 .kp-time.on{border-color:var(--kp-vivid);background:var(--kp-vivid);color:#1C1A17}
