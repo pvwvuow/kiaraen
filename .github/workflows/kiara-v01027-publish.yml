@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euxo pipefail
           grep -q 'versionName = "0.10.27"' app/build.gradle.kts
-          grep -q 'versionCode = 40' app/build.gradle.kts
+          grep -q 'versionCode = 41' app/build.gradle.kts
           for f in web/*.js; do node --check "$f"; done
       - uses: actions/setup-java@v4
         with:
@@ -74,7 +74,7 @@ jobs:
           "$AAPT" dump badging dist/kiaraen-v0.10.27-vc41.apk > /tmp/badging.txt
           grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
           grep -q "versionName='0.10.27'" /tmp/badging.txt
-          grep -q "versionCode='40'" /tmp/badging.txt
+          grep -q "versionCode='41'" /tmp/badging.txt
           grep -q "application-icon" /tmp/badging.txt
           "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.27-vc41.apk | tee -a /tmp/verify.txt
           # Resource shrinking renames res files to short names (res/xx.png),
@@ -91,6 +91,6 @@ jobs:
       - name: Publish release
         run: |
           set -euxo pipefail
-          { echo 'Kiara v0.10.27'; echo; echo 'versionCode: 40'; echo; cat docs/releases/v0.10.27.md; } > /tmp/notes.md
+          { echo 'Kiara v0.10.27'; echo; echo 'versionCode: 41'; echo; cat docs/releases/v0.10.27.md; } > /tmp/notes.md
           gh release create v0.10.27 dist/kiaraen-v0.10.27-vc41.apk dist/kiaraen-v0.10.27-vc41.aab --target "$(git rev-parse HEAD)" --title 'Kiara v0.10.27' --notes-file /tmp/notes.md --latest
           gh release view v0.10.27
