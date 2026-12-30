@@ -1,0 +1,96 @@
+name: Kiara v0.10.25 publish
+on:
+  push:
+    branches: [feat/integration-v0.9]
+    paths: ['.github/workflows/kiara-v01025-publish.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/integration-v0.9
+          fetch-depth: 0
+      - name: Check version
+        run: |
+          set -euxo pipefail
+          grep -q 'versionName = "0.10.25"' app/build.gradle.kts
+          grep -q 'versionCode = 39' app/build.gradle.kts
+          for f in web/*.js; do node --check "$f"; done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Web version strings (kiara-app.html is too large for connector push)
+        run: |
+          sed -i 's/0\.10\.23/0.10.25/g; s/0\.10\.24/0.10.25/g; s/نسخه‌ی ۰.۱۰.۲۳/نسخه‌ی ۰.۱۰.۲۵/; s/نسخه‌ی ۰.۱۰.۲۴/نسخه‌ی ۰.۱۰.۲۵/' web/kiara-app.html
+          grep -q '0.10.25' web/kiara-app.html
+      - name: Web tests
+        run: |
+          set -euxo pipefail
+          node scripts/web/test_live.js
+          node scripts/web/test_auth.mjs
+          node scripts/web/test_structure_parity.mjs
+          node scripts/web/test_curriculum.mjs
+          node scripts/web/test_duel.mjs
+      - name: Unit tests
+        timeout-minutes: 15
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: gradle :app:testDebugUnitTest --no-daemon
+      - name: Signed release build
+        timeout-minutes: 25
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KIARA_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KIARA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KIARA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KIARA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euxo pipefail
+          test -n "$KIARA_KEYSTORE_BASE64"
+          echo "$KIARA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kiara.keystore"
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon -Pkiara.signing.storeFile="$RUNNER_TEMP/kiara.keystore" -Pkiara.signing.storePassword="$KIARA_KEYSTORE_PASSWORD" -Pkiara.signing.keyAlias="$KIARA_KEY_ALIAS" -Pkiara.signing.keyPassword="$KIARA_KEY_PASSWORD" -Pkiara.supabase.url="$SUPABASE_URL" -Pkiara.supabase.anonKey="$SUPABASE_ANON_KEY"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/kiaraen-v0.10.25-vc39.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/kiaraen-v0.10.25-vc39.aab
+          ls -lh dist/
+      - name: Verify APK icon/size/signature
+        run: |
+          set -euxo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
+          AAPT=$(find "$SDK/build-tools" -name aapt2 -type f | sort | tail -1)
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort | tail -1)
+          "$AAPT" dump badging dist/kiaraen-v0.10.25-vc39.apk > /tmp/badging.txt
+          grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
+          grep -q "versionName='0.10.25'" /tmp/badging.txt
+          grep -q "versionCode='39'" /tmp/badging.txt
+          grep -q "application-icon" /tmp/badging.txt
+          "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.25-vc39.apk | tee -a /tmp/verify.txt
+          # Resource shrinking renames res files to short names (res/xx.png),
+          # so 'ic_launcher' never appears in a release APK listing; that grep
+          # is what failed the v0.10.16 run. Verify instead that the icon
+          # entry aapt2 badging points at really exists inside the APK.
+          ICON=$(sed -n "s/^application-icon-[0-9]*:'\([^']*\)'.*/\1/p" /tmp/badging.txt | head -1)
+          echo "application-icon entry: $ICON" | tee -a /tmp/verify.txt
+          test -n "$ICON"
+          unzip -l dist/kiaraen-v0.10.25-vc39.apk "$ICON" | tee -a /tmp/verify.txt
+          ls -l dist/* | tee -a /tmp/verify.txt
+          SIZE=$(stat -c%s dist/kiaraen-v0.10.25-vc39.apk); echo "APK_BYTES=$SIZE" | tee -a /tmp/verify.txt
+          test "$SIZE" -lt 20000000
+      - name: Publish release
+        run: |
+          set -euxo pipefail
+          { echo 'Kiara v0.10.25'; echo; echo 'versionCode: 39'; echo; cat docs/releases/v0.10.25.md; } > /tmp/notes.md
+          gh release create v0.10.25 dist/kiaraen-v0.10.25-vc39.apk dist/kiaraen-v0.10.25-vc39.aab --target "$(git rev-parse HEAD)" --title 'Kiara v0.10.25' --notes-file /tmp/notes.md --latest
+          gh release view v0.10.25
