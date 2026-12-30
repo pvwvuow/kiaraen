@@ -17,13 +17,12 @@ import com.adivery.sdk.BannerSize
  * of the five in-page slots Mohammad chose (kiara-ads.js reports the
  * visible slot's rect); there is no bottom bar. Interstitial is only
  * offered at a natural break (quiz/unit-test result, via the JS bridge)
- * with a frequency cap. Test ads are ON in the panel for now — turn the
- * panel toggle off before real-user release.
+ * with a frequency cap. Real (non-test) placements supplied by Mohammad 2026-12-30.
  */
 object Ads {
     private const val APP_ID = "9dd5dbeb-8ea6-4bd7-87da-ec6f5fa386c9"
-    private const val BANNER_PLACEMENT = "c28c7315-d32c-4870-8e14-ded5c5ba8dd1"
-    private const val INTERSTITIAL_PLACEMENT = "49890d03-c445-4d5d-92b5-0cbd7c506d70"
+    private const val BANNER_PLACEMENT = "e377e3c5-e97b-47d2-a941-c69b3869bcdb"
+    private const val INTERSTITIAL_PLACEMENT = "d1cf221b-25ac-4d1d-893c-768c3b39f2a2"
 
     private const val MIN_SESSION_MS = 60_000L
     private const val MIN_GAP_MS = 180_000L
