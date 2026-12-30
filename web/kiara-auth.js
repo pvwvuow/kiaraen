@@ -1429,7 +1429,7 @@
     '#scr-login .kin:focus,#scr-signup .kin:focus,#scr-forgot .kin:focus,#scr-reset .kin:focus{border-color:var(--gold-d)}',
     '#scr-login .kbtn,#scr-signup .kbtn,#scr-forgot .kbtn,#scr-reset .kbtn{width:100%;height:110px;border:0;border-radius:999px;background:var(--gold);',
     '  color:#29261F;font-size:33px;font-weight:800;font-family:inherit;cursor:pointer;',
-    '  box-shadow:0 16px 30px rgba(255,183,0,.35);transition:transform .12s ease;margin-top:8px}',
+    '  box-shadow:none;transition:transform .12s ease;margin-top:8px}',
     '#scr-login .kbtn:active,#scr-signup .kbtn:active,#scr-forgot .kbtn:active,#scr-reset .kbtn:active{transform:scale(.97)}',
     '#scr-login .kbtn[disabled],#scr-signup .kbtn[disabled],#scr-forgot .kbtn[disabled],#scr-reset .kbtn[disabled]{opacity:.6}',
     '#scr-login .kalt,#scr-signup .kalt,#scr-forgot .kalt,#scr-reset .kalt{text-align:center;margin-top:26px}',
@@ -1660,6 +1660,8 @@
       /* signed out / switched while syncing: nothing to announce */
       if (s && uid() !== s.uid) return;
       if (K) { K.go('home', false); K.toast(kind === 'up' ? 'حسابت ساخته شد؛ خوش اومدی!' : 'خوش برگشتی!'); }
+      /* auth change must not kill the banner until restart */
+      if (window.KiaraAdsRefresh) { try { KiaraAdsRefresh(); } catch (e) {} }
       paintAccount();
       pushTheme();
     };

@@ -59,6 +59,25 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
     lastX = -9999;
     startTrack();
   };
+  /* After login/logout/account-switch the page reloads and loses
+     body.kiara-ad-loaded while the native banner stays loaded, so
+     onAdLoaded never re-fires and ads vanished until app restart
+     (Mohammad 2026-12-30). Ask native to re-announce/reload on every
+     page show and return to foreground; native throttles reloads. */
+  function refreshAds() {
+    var bridge = window.KiaraNative;
+    if (bridge && bridge.refreshAds) {
+      try { bridge.refreshAds(); } catch (e) {}
+    }
+    lastX = -9999;
+    startTrack();
+  }
+  window.KiaraAdsRefresh = refreshAds;
+  window.addEventListener('pageshow', refreshAds);
+  window.addEventListener('focus', refreshAds);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refreshAds();
+  });
   document.addEventListener('scroll', startTrack, true);
   window.addEventListener('resize', startTrack);
   if (window.MutationObserver) {

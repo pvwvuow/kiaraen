@@ -417,7 +417,7 @@ html.kdark #scr-topic .kp .tbchip{color:#FFD34D}
 .kp .kbtn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;
   min-height:56px;border:none;border-radius:999px;background:var(--kp-vivid);
   color:#1C1A17;font-size:16.5px;font-weight:800;
-  box-shadow:0 12px 24px rgba(254,206,1,.35)}
+  box-shadow:none}
 .kp .kdiv{display:flex;align-items:center;gap:12px;color:var(--kp-mut);font-size:12.5px;
   font-weight:800;margin:20px 0 14px}
 .kp .kdiv::before,.kp .kdiv::after{content:"";flex:1;height:1.5px;background:var(--kp-line)}
@@ -793,7 +793,7 @@ html.kdark .kp-auth-sheet{margin:13px 0 0;padding:17px 16px 15px}
   margin:0 0 13px!important;border-radius:14px!important;border-width:1.5px}
 .kp .kin::placeholder{color:#9A9587;opacity:1}
 .kp .kbtn{height:48px!important;min-height:48px;font-size:15px!important;
-  box-shadow:0 8px 18px rgba(254,206,1,.32)}
+  box-shadow:none}
 html.kdark .kp .kbtn{color:#1C1A17}
 .kp .kdiv{font-size:12px!important;margin:15px 0 11px!important}
 .kp .ksoc{height:46px!important;min-height:46px;font-size:14px!important;
