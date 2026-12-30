@@ -697,7 +697,7 @@
      the bot learned_log held 121 (Mohammad, 2026-12-28). Deriving it
      also self-heals already-inflated local d.l values. */
   function week7() {
-    var t = today(), names = ['1شنبه','2شنبه','3شنبه','4شنبه','5شنبه','جمعه','شنبه'];
+    var t = today(), names = ['۱شنبه','۲شنبه','۳شنبه','۴شنبه','۵شنبه','جمعه','شنبه'];
     var per = {};
     Object.keys(ST.w).forEach(function (en) {
       var w = ST.w[en];

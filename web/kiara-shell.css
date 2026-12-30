@@ -76,17 +76,17 @@ html:not(.kready) .stage {
    .k-busy is set by kiara-auth busy(), kiara-pages setBusy/delete and the
    global primary-button pulse in kiara-live.js. */
 button.k-busy, [role="button"].k-busy {
-  position: relative !important; pointer-events: none !important;
-  opacity: .78 !important;
+  display: flex !important; align-items: center !important;
+  justify-content: center !important; gap: 10px !important;
+  pointer-events: none !important; opacity: .78 !important;
 }
+/* the spinner sits in the flow next to the label, so the two are centred
+   together on any button size (border-box: the ring must not outgrow 1.25em) */
 button.k-busy::after, [role="button"].k-busy::after {
-  content: ""; position: absolute; top: 50%; inset-inline-end: 22px;
-  width: 26px; height: 26px; margin-top: -13px; border-radius: 50%;
-  border: 4px solid rgba(41,38,31,.22); border-top-color: #29261F;
+  content: ""; flex: none; box-sizing: border-box;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 3px solid rgba(128,120,100,.3); border-top-color: currentColor;
   animation: k-spin .7s linear infinite; pointer-events: none;
-}
-html.kdark button.k-busy::after, html.kdark [role="button"].k-busy::after {
-  border-color: rgba(245,239,226,.25); border-top-color: #FECE01;
 }
 @keyframes k-spin { to { transform: rotate(360deg); } }
 /* slim top load bar flashed on primary actions / screen changes */
@@ -101,3 +101,6 @@ html.kdark button.k-busy::after, html.kdark [role="button"].k-busy::after {
   button.k-busy::after, [role="button"].k-busy::after { animation-duration: 1.6s; }
   .k-loadbar.on { animation-duration: .01s; }
 }
+
+/* long messages wrap instead of running off both edges */
+#toast.toast, .toast { white-space: normal !important; width: max-content; max-width: calc(100vw - 32px); text-align: center; line-height: 1.7; }

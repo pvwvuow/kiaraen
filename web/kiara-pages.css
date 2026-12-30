@@ -1095,3 +1095,8 @@ html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
 .kp-auth-hero h2{font-size:18px}.kp-auth-hero p{font-size:12px}
 .kp-headwrap{width:72px;height:72px}.kp-auth-hero img.khead{width:66px}
 .kp-adslot{display:none}
+
+/* long names / e-mails must not squash the row label or wrap mid-word */
+.kp-row .val{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kp-row .meta span{overflow-wrap:anywhere}
+.kp-auth-txt p{text-wrap:balance}

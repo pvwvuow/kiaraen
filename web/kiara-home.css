@@ -163,3 +163,7 @@ html.kdark #khome .kh-row .pct { color: #B4AB98; }
    photo) instead of the Kiara clay icon (Mohammad 2026-12-29) */
 .nitem[data-scr="profile"] .kclay img.clay{border-radius:50%;object-fit:contain}
 .nitem[data-scr="profile"].has-photo .kclay img.clay{object-fit:cover}
+
+html.kdark #khome .kh-total-t{color:#FFD34D}
+html.kdark #khome .kh-thin{background:#35301F}
+#khome .kh-total{margin-top:12px}
