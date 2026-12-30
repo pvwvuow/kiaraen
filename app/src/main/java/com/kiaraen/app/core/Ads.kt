@@ -1,6 +1,7 @@
 package com.kiaraen.app.core
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.util.Log
 import android.view.View
@@ -36,7 +37,7 @@ object Ads {
         configured = true
         sessionStartMs = System.currentTimeMillis()
         runCatching {
-            Adivery.configure(context.applicationContext, APP_ID)
+            Adivery.configure(context.applicationContext as Application, APP_ID)
         }.onFailure { Log.w("KiaraAds", "configure failed", it) }
     }
 
