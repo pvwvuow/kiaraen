@@ -56,18 +56,30 @@
       name: '', phone: '', av: 0, photo: '',
       rem: {on: false, t: '20:00', days: [1, 1, 1, 1, 1, 1, 0], smart: false},
       set: {sound: true, rate: 1, auto: true},
-      pts: {profile: 0, set: 0, rem: 0},
+      pts: {profile: 0, set: 0, rem: 0, photo: 0, phone: 0, lvl: 0},
+      sv: 0, /* wall-clock stamp of the last content change (see load) */
       my: null, bm: {}, bmt: {}, myt: {}, awt: {}, del: {bm: {}, my: {}, aw: {}, m: {}}, w: {}, d: {}, m: {}, u: {}, ulegacy: {}, aw: {}, awp: {}, h: {}, badges: {},
       actH: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]};
   }
   function load() {
     var raw = null, s = null;
+    function parse(r) {
+      try {
+        var o = r ? JSON.parse(r) : null;
+        return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+      } catch (e) { return null; }
+    }
     try { raw = localStorage.getItem(KEY); } catch (e) {}
-    try { s = raw ? JSON.parse(raw) : null; } catch (e) { s = null; }
-    /* corrupt/truncated localStorage must not shadow a valid native
-       backup (startup flush would overwrite it with defaults) */
-    if ((!s || typeof s !== 'object' || Array.isArray(s)) && N && N.loadBackup) {
-      try { raw = N.loadBackup(); s = raw ? JSON.parse(raw) : null; } catch (e) { s = null; }
+    s = parse(raw);
+    /* the native mirror is written synchronously, while WebView commits
+       localStorage lazily: after a process kill (or a full quota) the
+       mirror can be newer. The newer stamp wins, and a missing or
+       corrupt/truncated localStorage must not shadow a valid native
+       backup. */
+    if (N && N.loadBackup) {
+      var b = null;
+      try { b = parse(N.loadBackup()); } catch (e) {}
+      if (b && (!s || (+b.sv || 0) > (+s.sv || 0))) s = b;
     }
     var d = defaults();
     /* an array-shaped blob is not state: named properties assigned onto
@@ -99,7 +111,7 @@
         seenMy[n] = 1; return true;
       });
     }
-    ['coins', 'xp', 'quizzes', 'perfect', 'night', 'best', 'goal', 'av'].forEach(function (k) {
+    ['coins', 'xp', 'quizzes', 'perfect', 'night', 'best', 'goal', 'av', 'sv'].forEach(function (k) {
       if (typeof s[k] !== 'number' || !isFinite(s[k]) || s[k] < 0) s[k] = d[k];
       else s[k] = Math.floor(s[k]);
     });
@@ -111,7 +123,7 @@
     s.set.sound = !!s.set.sound; s.set.auto = !!s.set.auto;
     if ([0, 1, 2].indexOf(s.set.rate) < 0) s.set.rate = 1;
     if (!s.pts || typeof s.pts !== 'object' || Array.isArray(s.pts)) s.pts = d.pts;
-    ['profile', 'set', 'rem'].forEach(function (k) {
+    ['profile', 'set', 'rem', 'photo', 'phone', 'lvl'].forEach(function (k) {
       if (typeof s.pts[k] !== 'number' || !isFinite(s.pts[k]) || s.pts[k] < 0) s.pts[k] = 0;
     });
     if (typeof s.name !== 'string') s.name = ''; else s.name = s.name.slice(0, 60);
@@ -290,7 +302,13 @@
     var prev = null;
     try { prev = localStorage.getItem(KEY); } catch (e) {}
     if (prev === j) return; /* no change: never bump sync ts / push stale */
-    try { localStorage.setItem(KEY, j); } catch (e) {}
+    ST.sv = Math.max(Date.now(), (ST.sv || 0) + 1);
+    j = JSON.stringify(ST);
+    try { localStorage.setItem(KEY, j); } catch (e) {
+      /* full quota: drop the old copy and retry, so a stale value is
+         never left behind to be read back */
+      try { localStorage.removeItem(KEY); localStorage.setItem(KEY, j); } catch (e2) {}
+    }
     if (N && N.saveBackup) { try { N.saveBackup(j); } catch (e) {} }
     if (window.KiaraSync) { try { window.KiaraSync.onStateSaved(j); } catch (e) {} }
   }
@@ -1508,7 +1526,7 @@
     });
     var start = 'C2';
     for (var i = 0; i < LV.length; i++) if ((ok[LV[i]] || 0) < 2) { start = LV[i]; break; }
-    ST.lvl = start;
+    if (ST.lvl !== start) { ST.lvl = start; stampPts('lvl'); }
     /* placement only suggests; it never skips book units or fabricates
        progress — the lesson sequence is the bot's, from جلد ۱ یونیت ۱ */
     var suggestBook = {A1: 1, A2: 1, B1: 3, B2: 4, C1: 6, C2: 6}[start];
@@ -1786,7 +1804,7 @@
     if (dataUrl && !validPhoto(dataUrl)) return false;
     ST.photo = dataUrl || '';
     ST.av = 0;
-    stampPts('profile'); dirty(); applyAvatar(); refreshSoon();
+    stampPts('profile'); stampPts('photo'); dirty(); applyAvatar(); refreshSoon();
     return true;
   };
   function applyAvatar() {
@@ -1937,7 +1955,7 @@
         stop(); K.toast('شماره موبایل معتبر نیست'); return;
       }
       ST.name = nm;
-      if (ph) ST.phone = phone;
+      if (ph && ST.phone !== phone) { ST.phone = phone; stampPts('phone'); }
       stampPts('profile');
       dirty(); refreshSoon();
       if (window.KiaraAuth && KiaraAuth.setDisplayName) KiaraAuth.setDisplayName(ST.name);
@@ -2231,6 +2249,9 @@
           smart: !!ST.rem.smart, ts: (ST.pts && ST.pts.rem) || 0},
         profile: {name: ST.name || '', phone: ST.phone || '',
           av: 0, photo: validPhoto(ST.photo) ? ST.photo : '', goal: ST.goal || 10,
+          photoTs: (ST.pts && ST.pts.photo) || 0,
+          phoneTs: (ST.pts && ST.pts.phone) || 0,
+          lvl: ST.lvl, lvlTs: (ST.pts && ST.pts.lvl) || 0,
           ts: (ST.pts && ST.pts.profile) || 0}}};
   }
   function applySyncPayload(p) {
@@ -2466,23 +2487,40 @@
       if (!badKey(k) && exBadges[k]) ST.badges[k] = 1;
     });
     var pr = plainObj(ex.profile), prTs = +pr.ts;
-    if (isFinite(prTs) && prTs > 0 && prTs > ST.pts.profile) {
-      /* newer profile wins whole (incl. clearing phone/avatar) */
-      if (typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60);
-      if (typeof pr.phone === 'string') ST.phone = pr.phone.trim().slice(0, 32);
+    var newerProfile = isFinite(prTs) && prTs > 0 && prTs > ST.pts.profile;
+    /* photo and phone carry their own edit stamps: whole-profile LWW
+       wiped them whenever the newer side simply never had them (a new
+       phone, or a guest who only changed the goal before signing in).
+       They are cleared only by a removal newer than ours. */
+    function mergeField(key, ok) {
+      var inTs = +pr[key + 'Ts'] || 0, mine = ST.pts[key] || 0;
+      var val = ok(pr[key]) ? pr[key] : '';
+      if (val) {
+        /* never edited here: a newer profile wins, and a stamped one may
+           fill a blank; an unstamped legacy blob only fills a device that
+           never edited its profile at all */
+        if (inTs > mine || (!mine && (newerProfile ||
+            (!ST[key] && (prTs > 0 || !ST.pts.profile))))) {
+          ST[key] = val; ST.pts[key] = inTs;
+        }
+      } else if (inTs > mine) { ST[key] = ''; ST.pts[key] = inTs; }
+    }
+    mergeField('photo', validPhoto);
+    if (typeof pr.phone === 'string') pr.phone = pr.phone.trim().slice(0, 32);
+    mergeField('phone', function (v) { return typeof v === 'string' && !!v; });
+    var lvTs = +pr.lvlTs || 0;
+    if (lvTs > ST.pts.lvl && LV.indexOf(pr.lvl) >= 0) { ST.lvl = pr.lvl; ST.pts.lvl = lvTs; }
+    if (newerProfile) {
+      if (typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60) || ST.name;
       ST.av = 0; /* preset avatars removed 2026-12-29 */
-      ST.photo = validPhoto(pr.photo) ? pr.photo : '';
       if (typeof pr.goal === 'number' && pr.goal >= 1 && pr.goal <= 200)
         ST.goal = Math.floor(pr.goal);
       ST.pts.profile = prTs;
     } else if (!(isFinite(prTs) && prTs > 0) && !ST.pts.profile) {
       /* legacy payload without a stamp: fill-empty only, and only on a
          device that never edited its profile — a deliberate goal of 10
-         or a cleared phone/avatar (pts stamped) is a real edit, and the
-         old fill-empty rule silently reverted both from a stale blob */
+         (pts stamped) is a real edit */
       if (!ST.name && typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60);
-      if (!ST.phone && typeof pr.phone === 'string') ST.phone = pr.phone.trim().slice(0, 32);
-      if (!ST.photo && validPhoto(pr.photo)) ST.photo = pr.photo;
       if (ST.goal === 10 && typeof pr.goal === 'number' &&
           pr.goal >= 1 && pr.goal <= 200 && pr.goal !== 10) ST.goal = Math.floor(pr.goal);
     }

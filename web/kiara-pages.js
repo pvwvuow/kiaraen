@@ -1168,6 +1168,7 @@
       var src = (window.KL && KL.avatarSrc) ? KL.avatarSrc()
         : 'kiara-avatar-default.png';
       if (img.getAttribute('src') !== src) img.src = src;
+      img.parentNode.classList.toggle('photo', !!(window.KL && KL.hasPhoto && KL.hasPhoto()));
       setText(el, '[data-learned]', txt($('#scr-profile .stat-r b')) || '۰');
       setText(el, '[data-streak]', txt($('#scr-profile .stat-l b')) || '۰');
       $$('#scr-profile .rows .row').forEach(function (row, i) {
@@ -1192,6 +1193,114 @@
         }).join('');
       }
     };
+  }
+
+  /* ── square photo crop: drag to move, pinch or slider to zoom ── */
+  var CROP_OUT = 512, CROP_MAX_ZOOM = 5;
+  function openCrop(im, done) {
+    if (window.__kiaraCloseCrop) window.__kiaraCloseCrop();
+    var iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+    if (!iw || !ih) return;
+    /* a 50 MP camera photo would make every drag frame crawl */
+    var src = im, pre = Math.min(1, 2048 / Math.max(iw, ih));
+    if (pre < 1) {
+      src = document.createElement('canvas');
+      src.width = Math.max(1, Math.round(iw * pre));
+      src.height = Math.max(1, Math.round(ih * pre));
+      src.getContext('2d').drawImage(im, 0, 0, src.width, src.height);
+      iw = src.width; ih = src.height;
+    }
+    var box = document.createElement('div');
+    box.className = 'kp-crop';
+    box.innerHTML =
+      '<div class="kp-crop-in" role="dialog" aria-modal="true" aria-label="برش عکس">' +
+      '<h2>برش عکس</h2><p>عکس را بکش و با دو انگشت یا نوار پایین بزرگ و کوچک کن</p>' +
+      '<div class="kp-crop-view"><canvas></canvas><i></i></div>' +
+      '<input type="range" min="1" max="1" step="0.01" value="1" aria-label="بزرگ‌نمایی" dir="ltr">' +
+      '<div class="kp-crop-btns"><button class="kp-btn" data-ok>تأیید</button>' +
+      '<button class="kp-btn alt" data-no>انصراف</button></div></div>';
+    document.body.appendChild(box);
+    /* zooming past ~128 source pixels only saves mush */
+    var maxZoom = Math.max(1, Math.min(CROP_MAX_ZOOM, Math.min(iw, ih) / 128));
+    var view = $('.kp-crop-view', box), cv = $('canvas', box), range = $('input', box);
+    var side = Math.round(view.getBoundingClientRect().width) || 300;
+    range.max = String(maxZoom);
+    if (maxZoom <= 1) range.style.visibility = 'hidden';
+    var dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = cv.height = Math.round(side * dpr);
+    var base = side / Math.min(iw, ih), zoom = 1;
+    var x = (side - iw * base) / 2, y = (side - ih * base) / 2;
+    function draw() {
+      var k = base * zoom;
+      /* the picture must always cover the whole square */
+      x = Math.min(0, Math.max(side - iw * k, x));
+      y = Math.min(0, Math.max(side - ih * k, y));
+      var c = cv.getContext('2d');
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.fillStyle = '#fff'; c.fillRect(0, 0, side, side);
+      c.drawImage(src, x, y, iw * k, ih * k);
+    }
+    function zoomTo(z, cx, cy) {
+      z = Math.min(maxZoom, Math.max(1, z));
+      var r = z / zoom;
+      x = cx - (cx - x) * r; y = cy - (cy - y) * r; zoom = z;
+      range.value = String(z); draw();
+    }
+    var pts = {};
+    function at(e) {
+      var r = view.getBoundingClientRect();
+      return {x: e.clientX - r.left, y: e.clientY - r.top};
+    }
+    function two() {
+      var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]];
+      return {d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+    }
+    view.addEventListener('pointerdown', function (e) {
+      pts[e.pointerId] = at(e);
+      try { view.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    view.addEventListener('pointermove', function (e) {
+      var prev = pts[e.pointerId];
+      if (!prev) return;
+      var many = Object.keys(pts).length > 1, before = many ? two() : null;
+      var now = pts[e.pointerId] = at(e);
+      if (!many) { x += now.x - prev.x; y += now.y - prev.y; draw(); return; }
+      var after = two();
+      x += after.x - before.x; y += after.y - before.y;
+      zoomTo(before.d ? zoom * after.d / before.d : zoom, after.x, after.y);
+    });
+    function up(e) { delete pts[e.pointerId]; }
+    view.addEventListener('pointerup', up);
+    view.addEventListener('pointercancel', up);
+    view.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var p = at(e); zoomTo(zoom * (e.deltaY < 0 ? 1.1 : 0.9), p.x, p.y);
+    }, {passive: false});
+    range.addEventListener('input', function () { zoomTo(+range.value, side / 2, side / 2); });
+    function close() {
+      if (!box.parentNode) return false;
+      box.parentNode.removeChild(box);
+      window.removeEventListener('hashchange', close);
+      window.__kiaraCloseCrop = null;
+      return true; /* kiaraBack: the sheet was open and is now closed */
+    }
+    window.__kiaraCloseCrop = close;
+    window.addEventListener('hashchange', close);
+    $('[data-no]', box).addEventListener('click', close);
+    $('[data-ok]', box).addEventListener('click', function () {
+      var k = base * zoom, crop = side / k;
+      var out = document.createElement('canvas');
+      /* never upscale a small picture */
+      out.width = out.height = Math.max(1, Math.min(CROP_OUT, Math.round(crop)));
+      var c = out.getContext('2d');
+      c.fillStyle = '#fff'; c.fillRect(0, 0, out.width, out.height); /* transparent PNG -> white, not black */
+      c.drawImage(src, -x / k, -y / k, crop, crop, 0, 0, out.width, out.height);
+      var url = out.toDataURL('image/jpeg', 0.85);
+      close();
+      done(url);
+    });
+    draw();
   }
 
   /* ── edit: avatar picker + moved inputs + level + sticky save ── */
@@ -1228,28 +1337,29 @@
     photoInput.addEventListener('change', function () {
       var f = photoInput.files && photoInput.files[0];
       if (!f) return;
-      if (f.size > 1048576) { /* 1 MB cap (Mohammad 2026-12-29) */
-        if (window.KL && KL.toast) KL.toast('حجم عکس باید حداکثر ۱ مگابایت باشد');
+      /* the saved picture is the 512px square below (far under the old
+         1 MB cap), so the cap on the picked file only guards memory:
+         ordinary camera photos are several MB */
+      if (f.size > 20 * 1048576) {
+        if (window.KL && KL.toast) KL.toast('حجم عکس خیلی زیاد است (حداکثر ۲۰ مگابایت)');
         return;
       }
       var rd = new FileReader();
+      function unreadable() {
+        if (window.KL && KL.toast) KL.toast('این فایل عکس خوانا نیست');
+      }
+      rd.onerror = unreadable;
       rd.onload = function () {
         var im = new Image();
         im.onload = function () {
-          var scale = Math.min(1, 512 / Math.max(im.width, im.height));
-          var cv = document.createElement('canvas');
-          cv.width = Math.max(1, Math.round(im.width * scale));
-          cv.height = Math.max(1, Math.round(im.height * scale));
-          cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-          var url = cv.toDataURL('image/jpeg', 0.85);
-          if (window.KL && KL.setPhoto && KL.setPhoto(url)) {
-            if (KL.toast) KL.toast('عکس پروفایل ذخیره شد');
-          } else if (window.KL && KL.toast) KL.toast('ذخیره عکس نشد؛ دوباره تلاش کن');
-          if (el._sync) el._sync();
+          openCrop(im, function (url) {
+            if (window.KL && KL.setPhoto && KL.setPhoto(url)) {
+              if (KL.toast) KL.toast('عکس پروفایل ذخیره شد');
+            } else if (window.KL && KL.toast) KL.toast('ذخیره عکس نشد؛ دوباره تلاش کن');
+            if (el._sync) el._sync();
+          });
         };
-        im.onerror = function () {
-          if (window.KL && KL.toast) KL.toast('این فایل عکس خوانا نیست');
-        };
+        im.onerror = unreadable;
         im.src = rd.result;
       };
       rd.readAsDataURL(f);
@@ -1266,9 +1376,10 @@
       var src = (window.KL && KL.avatarSrc) ? KL.avatarSrc()
         : 'kiara-avatar-default.png';
       if (img.getAttribute('src') !== src) img.src = src;
+      var has = !!(window.KL && KL.hasPhoto && KL.hasPhoto());
+      img.parentNode.classList.toggle('photo', has);
       var del = $('[data-delphoto]', el);
-      if (del) del.style.display =
-        (window.KL && KL.hasPhoto && KL.hasPhoto()) ? '' : 'none';
+      if (del) del.style.display = has ? '' : 'none';
       setText(el, '[data-lvl]', txt($('#scr-edit .elev .mtxt b')) || 'مسیر پیشرفت');
       setText(el, '[data-lvl-sub]', txt($('#scr-edit .elev .mtxt span')));
       setText(el, '[data-lvl-val]', txt($('#scr-edit .elev .lvl b')));

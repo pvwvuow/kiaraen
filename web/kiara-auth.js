@@ -1108,7 +1108,44 @@
              smart: !!blob.rem.smart, ts: (blob.pts && +blob.pts.rem) || 0} : null,
         profile: {name: blob.name || '', phone: blob.phone || '',
           av: blob.av || 0, goal: blob.goal || 10,
+          photo: typeof blob.photo === 'string' ? blob.photo : '',
+          photoTs: (blob.pts && +blob.pts.photo) || 0,
+          phoneTs: (blob.pts && +blob.pts.phone) || 0,
+          lvl: blob.lvl, lvlTs: (blob.pts && +blob.pts.lvl) || 0,
           ts: (blob.pts && +blob.pts.profile) || 0}}};
+  }
+  /* client_updated_at of the cloud row this session has already merged */
+  Sync.seen = {uid: '', at: 0};
+  function rowStamp(row) {
+    var t = row && row.client_updated_at ? Date.parse(row.client_updated_at) : 0;
+    return isFinite(t) ? t : 0;
+  }
+  function mergeRow(row) {
+    var KLm = window.KL;
+    if (!row || !row.data || typeof row.data !== 'object' || Array.isArray(row.data) ||
+        !Object.keys(row.data).length) return true;
+    if (!KLm || !KLm.applySyncPayload) return false;
+    try {
+      KLm.applySyncPayload(blobToPayload(row.data));
+      if (KLm.flushSave) KLm.flushSave();
+    } catch (e) { return false; }
+    return true;
+  }
+  /* a push replaces the whole row, so another device's (or, on a fresh
+     install, the only) progress must be merged in first. Rejects when the
+     row cannot be read: better to retry later than to overwrite blind. */
+  function mergeCloudBeforePush(userId) {
+    var q = '/rest/v1/app_state?user_id=eq.' + userId + '&select=';
+    return authed(q + 'client_updated_at').then(function (rows) {
+      var row = rows && rows[0];
+      if (!row) return true;
+      var at = rowStamp(row);
+      if (Sync.seen.uid === userId && Sync.seen.at === at) return true;
+      return authed(q + 'data,client_updated_at').then(function (full) {
+        if (uid() !== userId) return false;
+        return mergeRow(full && full[0]);
+      });
+    });
   }
   Sync.pushOnce = function () {
     if (recoveryPending()) return Promise.resolve(false);
@@ -1116,6 +1153,17 @@
     if (Sync.tableOk === false) { warnNoTable(); return Promise.resolve(false); }
     return Sync.probe().then(function (ok) {
       if (!ok) { warnNoTable(); return false; }
+      var startUid = uid();
+      return mergeCloudBeforePush(startUid).then(function (merged) {
+        if (!merged || uid() !== startUid) return false;
+        return uploadState();
+      }, function (e) {
+        diag('sync.cloud', false, 'premerge', {status: (e && e.status) || 0});
+        return false;
+      });
+    });
+  };
+  function uploadState() {
       var raw = null;
       try { raw = localStorage.getItem(STKEY); } catch (e) {}
       if (!raw) return false;
@@ -1159,9 +1207,8 @@
           }));
         }
       }
-      return Promise.all(jobs).then(function () { if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
-    });
-  };
+      return Promise.all(jobs).then(function () { Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
+  }
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
      could land out of order and revert profiles (no LWW there) */
   Sync.push = function () {
@@ -1207,12 +1254,11 @@
             if (KLm && KLm.applySyncPayload) {
               var before = null;
               try { before = localStorage.getItem(STKEY); } catch (e3) {}
-              try {
-                KLm.applySyncPayload(blobToPayload(row.data));
-                if (KLm.flushSave) KLm.flushSave();
-              } catch (e4) {}
+              var applied = mergeRow(row);
               var after = null;
               try { after = localStorage.getItem(STKEY); } catch (e5) {}
+              if (!applied) return false;
+              Sync.seen = {uid: startUid, at: rowStamp(row)};
               if (after !== before || Math.abs(loc - srv) > 3000) {
                 bumpTs();
                 return Sync.push().then(function () { return false; });

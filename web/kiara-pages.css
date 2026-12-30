@@ -1100,3 +1100,25 @@ html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
 .kp-row .val{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kp-row .meta span{overflow-wrap:anywhere}
 .kp-auth-txt p{text-wrap:balance}
+
+/* square photo crop (profile edit) */
+.kp-crop{position:fixed;inset:0;z-index:1000;direction:rtl;font-family:inherit;background:rgba(20,18,14,.72);
+  display:flex;align-items:center;justify-content:center;overflow:auto}
+.kp-crop-in{background:var(--kp-card,#fff);color:var(--kp-ink,#1C1A17);border-radius:26px;
+  width:calc(100% - 32px);max-width:380px;margin:auto;text-align:center}
+.kp-crop .kp-crop-in{padding:20px 18px}
+.kp-crop h2{font-size:19px;font-weight:800}
+.kp-crop .kp-crop-in h2{margin:0 0 4px}
+.kp-crop .kp-crop-in p{font-size:13px;line-height:1.8;opacity:.7;margin:0 0 12px}
+.kp-crop-view{position:relative;width:100%;max-width:min(344px,56vh);aspect-ratio:1;overflow:hidden;
+  border-radius:18px;touch-action:none;cursor:grab;direction:ltr}
+.kp-crop .kp-crop-in .kp-crop-view{margin:0 auto}
+.kp-crop-view canvas{display:block;width:100%;height:100%}
+.kp-crop-view i{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.9);
+  box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+.kp-crop input[type=range]{width:100%;accent-color:#E8A317}
+.kp-crop .kp-crop-in input[type=range]{margin:14px 0}
+.kp-crop-btns{display:flex;gap:10px}
+.kp-crop-btns .kp-btn{flex:1}
+.kp-ava-pick .big.photo img{width:100%;height:100%;object-fit:cover}
+.kp-profile-hero .ava.photo img{width:100%;height:100%;object-fit:cover}
