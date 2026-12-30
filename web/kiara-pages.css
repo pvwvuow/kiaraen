@@ -1129,3 +1129,9 @@ html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
 .kiara-adslot{display:none;width:320px;max-width:calc(100% - 32px);height:50px;margin:12px auto;border-radius:14px;overflow:hidden}
 .kiara-adslot[data-adslot="learn"]{margin-top:20px}
 body.kiara-ad-loaded .kiara-adslot{display:block}
+
+/* smart mistakes round 2026-12-30 */
+.kp-wrongnote{margin-top:10px;font-size:12.5px;font-weight:800;color:#B3261E;background:rgba(179,38,30,.08);border-radius:999px;padding:5px 12px;display:inline-block}
+.kp-book{position:relative}
+.kp-unit-badge{position:absolute;top:6px;inset-inline-end:6px;font-size:11px;font-weight:900;color:#fff;background:#D92D20;border-radius:999px;padding:2px 8px;line-height:1.5}
+#cl-grid .clcard{content-visibility:auto}

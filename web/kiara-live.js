@@ -700,7 +700,8 @@
       });
       var done = uniq.filter(function (e) { return isLearned(ST.w[e.lemma]); }).length;
       var mk = unitMark(book, n);
-      out.push({book: book, unit: n, lesson: lessonId(book, n), mark: mk,
+      var mist = uniq.filter(function (e) { return !!ST.m[e.lemma]; }).length;
+      out.push({book: book, unit: n, lesson: lessonId(book, n), mark: mk, mistakes: mist,
         done: done, total: uniq.length,
         label: (mk ? mk + ' ' : (done ? '▶️ ' : '')) + 'یونیت ' + fa(n)});
     }
@@ -1427,24 +1428,67 @@
     dirty();
   };
 
-  /* ── mistakes review (v0.8.0) ── */
+  /* ── mistakes review (v0.8.0) + smart list (2026-12-30) ──
+     Mohammad: a smart «اشتباهات من» section in «من» — words answered
+     wrong in tests, and marking (نشانک) a word is enough to bring it
+     here for review; no separate «بلد نبودم» button. One union list:
+     active mistakes first (more misses + more recent = higher), then
+     marked-only words (newest mark first). A word both missed and
+     marked appears once, with both chips. */
   var mquiz = false;
+  function smartMistakeList() {
+    var byEn = {};
+    mistakeList().forEach(function (x) {
+      byEn[x[0]] = {en: x[0], fa: x[2] || '', n: x[1].n || 0, t: x[1].t || 0,
+        marked: Object.prototype.hasOwnProperty.call(ST.bm, x[0])};
+    });
+    Object.keys(ST.bm).forEach(function (en) {
+      if (byEn[en]) return;
+      byEn[en] = {en: en,
+        fa: ST.bm[en] || (IX[en] && IX[en].e[2]) || (ST.w[en] && ST.w[en].f) || '',
+        n: 0, t: 0, marked: true, mt: ST.bmt[en] || 0};
+    });
+    return Object.keys(byEn).map(function (en) { return byEn[en]; })
+      .sort(function (a, b) {
+        if (!!a.n !== !!b.n) return a.n ? -1 : 1;
+        if (a.n) return (b.n - a.n) || (b.t - a.t);
+        return (b.mt || 0) - (a.mt || 0);
+      });
+  }
+  function mistakeSummary() {
+    var list = smartMistakeList();
+    var wrong = list.filter(function (x) { return x.n > 0; }).length;
+    return {total: list.length, wrong: wrong, marked: list.length - wrong};
+  }
   function openMistakes() {
-    var list = mistakeList();
-    if (!list.length) { K.toast('هنوز اشتباهی ثبت نشده'); return; }
-    var ws = list.map(function (x) { return [x[0], x[2] || '', 'A1']; });
-    K.openTopic('اشتباه‌های من', IMG.xmark, fa(ws.length) + ' واژه که جوابشون رو اشتباه زدی؛ با آزمون ازشون بگذر', ws);
+    var list = smartMistakeList();
+    if (!list.length) {
+      K.toast('هنوز اشتباهی ثبت نشده؛ هر واژه‌ای رو نشانک بزنی میاد اینجا');
+      return;
+    }
+    var sum = mistakeSummary();
+    var ws = list.map(function (x) {
+      return [x.en, x.fa || '', (IX[x.en] && IX[x.en].lv) || 'A1'];
+    });
+    K.openTopic('اشتباه‌های من', IMG.xmark,
+      fa(sum.wrong) + ' اشتباه در آزمون‌ها · ' + fa(sum.marked) +
+      ' واژه‌ی نشان‌شده؛ مرور کن و با آزمون ازشون بگذر', ws);
     setTimeout(function () {
+      var byEn = {};
+      list.forEach(function (x) { byEn[x.en] = x; });
       $$('#t-list .trowi').forEach(function (row) {
         var b = row.querySelector('.tw b');
         if (!b) return;
-        var m = ST.m[b.textContent.trim()];
-        if (!m) return;
-        var chip = document.createElement('i');
-        chip.className = 'mchip';
-        chip.textContent = '×' + fa(m.n);
+        var x = byEn[b.textContent.trim()];
+        if (!x) return;
         var sb = row.querySelector('.tsb');
-        if (sb) row.insertBefore(chip, sb); else row.appendChild(chip);
+        function chip(text) {
+          var c = document.createElement('i');
+          c.className = 'mchip'; c.textContent = text;
+          if (sb) row.insertBefore(c, sb); else row.appendChild(c);
+        }
+        if (x.n) chip('×' + fa(x.n));
+        if (x.marked) chip('نشان');
       });
     }, 0);
   }
@@ -1459,10 +1503,25 @@
       !(d && d.classList && d.classList.contains('on')));
   }
   function startMistakesQuiz() {
-    if (!mistakeCount()) { K.toast('هنوز اشتباهی ثبت نشده'); return; }
-    mquiz = true; qkind = 'mistakes'; qlog = [];
-    K.startQuiz(null, 'آزمون اشتباهات');
-    if (!quizEntered()) { mquiz = false; qkind = 'quiz'; qlog = []; }
+    if (mistakeCount()) {
+      /* the mistakes test is the only way a ❌ tick is forgiven */
+      mquiz = true; qkind = 'mistakes'; qlog = [];
+      K.startQuiz(null, 'آزمون اشتباهات');
+      if (!quizEntered()) { mquiz = false; qkind = 'quiz'; qlog = []; }
+      return;
+    }
+    /* no active mistakes: review the marked words with an ordinary
+       quiz over exactly those words (marking was enough to queue them) */
+    var marked = smartMistakeList().filter(function (x) { return x.fa; })
+      .slice(0, TEST_Q).map(function (x) { return [x.en, x.fa]; });
+    if (marked.length < 4) {
+      K.toast(marked.length
+        ? 'برای آزمون مرور دست‌کم ۴ واژه‌ی نشان‌شده لازم است'
+        : 'هنوز اشتباهی ثبت نشده؛ هر واژه‌ای رو نشانک بزنی میاد اینجا');
+      return;
+    }
+    qkind = 'quiz'; qlog = []; quizFromLesson = false;
+    K.startQuiz(marked, 'آزمون مرور نشان‌ها');
   }
   function startLessonQuiz() {
     /* immediate unit test: 10 questions sampled from the whole 20-word unit */
@@ -1975,6 +2034,18 @@
       }, 0);
     }
     else if (hit('.clcard')) {
+      /* toggling a collection rebuilds the whole grid (renderColls):
+         images reload and the page jumped/reloaded under the finger.
+         Remember the scroll position and put it back after the rebuild. */
+      var collScr = document.querySelector('.kp[data-kp="colls"]') ||
+        document.getElementById('scr-colls');
+      var collTop = collScr ? collScr.scrollTop : 0;
+      var restoreColl = function () {
+        if (collScr && Math.abs(collScr.scrollTop - collTop) > 2)
+          collScr.scrollTop = collTop;
+      };
+      requestAnimationFrame(restoreColl);
+      setTimeout(restoreColl, 60); setTimeout(restoreColl, 180);
       var beforeMy = Array.isArray(ST.my) ? ST.my.slice() : [];
       setTimeout(function () {
         var nowMy = K.MYCOLLS.map(function (m) { return m.n; }), ts = Date.now();
@@ -2590,6 +2661,9 @@
   KL.duelName = duelName;
   KL.startMistakesQuiz = startMistakesQuiz;
   KL.mistakeCount = mistakeCount;
+  KL.mistakeSummary = mistakeSummary;
+  KL.wrongCount = function (en) { en = normWord(en); return (ST.h && ST.h[en]) || (ST.m[en] ? ST.m[en].n : 0) || 0; };
+  KL.smartMistakeCount = function () { return smartMistakeList().length; };
   KL.syncPayload = buildSyncPayload;
   KL.applySyncPayload = applySyncPayload;
   KL.flushSave = flushSave;

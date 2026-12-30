@@ -111,7 +111,8 @@
             clay('bookmark') + '</button>' : '') +
           '<div data-front><div class="kp-word" data-word></div>' +
             '<div class="kp-phon" data-phon></div><div class="rule"></div>' +
-            '<div class="kp-hint">' + esc(o.hint) + '</div></div>' +
+            '<div class="kp-hint">' + esc(o.hint) + '</div>' +
+            '<div class="kp-wrongnote" data-wrongnote style="display:none"></div></div>' +
           '<div data-back style="display:none"><div class="kp-mean" data-mean></div>' +
             '<div class="kp-ex" data-ex></div></div>' +
           /* speaker lives OUTSIDE front/back: pronunciation must be
@@ -147,7 +148,8 @@
     wireTop(el);
     var scr = document.getElementById('scr-' + id);
     var cardEl = $('[data-card]', el);
-    var suppressFlip = false;
+    var suppressFlip = 0; /* timestamp: a swipe whose click never fires
+       must not swallow the NEXT tap forever (translation stuck) */
     /* Next card rises ONCE from the centre of the stack — the pose the
        under-card was already revealed in (Mohammad 2026-12-29). The old
        slide-from-side + a second _sync resetting the under-card with a
@@ -186,8 +188,14 @@
       advance(function () { clickEl(document.getElementById(o.okId)); });
     }
     cardEl.addEventListener('click', function () {
-      if (suppressFlip) { suppressFlip = false; return; }
+      if (suppressFlip && Date.now() - suppressFlip < 400) {
+        suppressFlip = 0; return;
+      }
+      suppressFlip = 0;
       clickEl(document.getElementById(o.cardId));
+      /* show the translation in the same frame, not whenever the
+         MutationObserver sync happens to run */
+      requestAnimationFrame(function () { if (el._sync) el._sync(); });
     });
     cardEl.addEventListener('keydown', function (e) {
       if (e.target !== this) return;
@@ -246,7 +254,7 @@
         if (Math.abs(dx) >= 55) {
           /* throw the card out the way it was dragged; the card behind
              is already revealed, then the real next/prev takes its place */
-          suppressFlip = true;
+          suppressFlip = Date.now();
           var dir = dx > 0 ? 1 : -1;
           cardEl.style.transition = 'transform .18s ease-in';
           cardEl.style.transform = 'translateX(' + (dir * 115) + '%) rotate(' +
@@ -319,6 +327,15 @@
       $('[data-front]', el).style.display = flipped ? 'none' : '';
       $('[data-back]', el).style.display = flipped ? '' : 'none';
       setText(el, '[data-word]', txt(document.getElementById(o.wordId)));
+      var wn = $('[data-wrongnote]', el);
+      if (wn) {
+        var wc = 0;
+        try { wc = KL.wrongCount(txt(document.getElementById(o.wordId))); } catch (e) {}
+        wn.style.display = wc ? '' : 'none';
+        if (wc) wn.textContent = wc === 1
+          ? 'این لغت رو قبلاً یه بار اشتباه کرده بودی'
+          : 'این لغت رو قبلاً ' + fa(wc) + ' بار اشتباه کرده بودی';
+      }
       setText(el, '[data-phon]', txt(document.getElementById(o.phonId)));
       setText(el, '[data-mean]', txt(document.getElementById(o.meanId)));
       setText(el, '[data-ex]', txt(document.getElementById(o.exId)));
@@ -425,7 +442,9 @@
         heartsHtml() + '</div>' +
       '<div data-main>' +
         '<div class="kp-stack kp-quiz-stack"><div class="kp-undercard kp-quiz-under" aria-hidden="true"><span>سؤال بعدی</span></div><section class="kp-hero kp-quiz-hero" data-qhero><div class="q">معنی این واژه چیه؟</div>' +
-          '<div class="w" data-word></div>' + clay('sparkles') + '</section></div>' +
+          '<div class="w" data-word></div>' +
+          '<div class="kp-wrongnote" data-wrongnote style="display:none"></div>' +
+          clay('sparkles') + '</section></div>' +
         '<div data-opts></div>' +
       '</div>' +
       '<div class="kp-card kp-done" data-done style="display:none">' +
@@ -450,6 +469,11 @@
       setText(el, '.kp-title h1', txt($('#scr-quiz .shead b')) || 'آزمون سریع');
       var qw=txt(document.getElementById('q-word')); var prevQ=el._lastQ;
       setText(el, '[data-word]', qw);
+      var qwn=$('[data-wrongnote]',el);
+      if(qwn){var qwc=0; try{qwc=KL.wrongCount(qw);}catch(e){}
+        qwn.style.display=qwc?'':'none';
+        if(qwc)qwn.textContent=qwc===1?'این لغت رو قبلاً یه بار اشتباه کرده بودی'
+          :'این لغت رو قبلاً '+fa(qwc)+' بار اشتباه کرده بودی';}
       if(prevQ&&qw&&prevQ!==qw){var hero=$('[data-qhero]',el); if(hero){hero.classList.remove('kp-fade-in');void hero.offsetWidth;hero.classList.add('kp-fade-in');}}
       el._lastQ=qw;
       setText(el, '[data-pill-t]', txt(document.getElementById('q-pill')));
@@ -623,7 +647,11 @@
           '<span class="kp-pill">پیشرفت ' + fa(bd) + '/' + fa(bt) + '</span></div>' +
           '<div class="kp-books">' + units.map(function (u) {
             return '<button class="kp-book" data-unit="' + u.unit + '">' +
-              esc(u.label) + '</button>';
+              esc(u.label) +
+              (u.mark && u.mistakes
+                ? '<span class="kp-unit-badge" aria-label="' + fa(u.mistakes) +
+                  ' اشتباه">❌×' + fa(u.mistakes) + '</span>' : '') +
+              '</button>';
           }).join('') + '</div>';
       } else {
         var entries = KL._t.unitEntries(lessonView.book, lessonView.unit);
@@ -885,6 +913,12 @@
     });
     el._sync = function () {
       var title = txt(document.getElementById('t-title'));
+      /* mistakes list: flashcard only — no بلندخوانی/تمرین تلفظ chips */
+      var isMist = title === 'اشتباه‌های من';
+      $$('[data-chip]', el).forEach(function (b) {
+        b.style.display = (isMist && b.getAttribute('data-chip') !== '2')
+          ? 'none' : '';
+      });
       if (title !== tTitleSeen) {
         tTitleSeen = title; tQ = ''; tFilter = 'همه'; tPage = 0;
         var qi = $('[data-topic-q]', el); if (qi) qi.value = '';
@@ -1144,6 +1178,14 @@
         '<div class="kp-stat">' + clay('book') + '<b data-learned>۰</b><span>واژه آموخته</span></div>' +
         '<div class="kp-stat">' + clay('flame') + '<b data-streak>۰</b><span>روز پیوسته</span></div>' +
       '</div>' +
+      '<div class="kp-sec"><h2>اشتباهات من</h2></div>' +
+      '<button class="kp-hero kp-saved" data-mistakes>' + clay('target', 'big') +
+        '<span><b data-mistakes-t>مرور اشتباهات</b>' +
+        '<span data-mistakes-s>واژه‌های اشتباه آزمون‌ها و نشان‌شده‌ها</span></span>' +
+        CHEV + '</button>' +
+      '<button class="kp-row" data-mistakes-quiz><span class="ic">' + clay('cards') +
+        '</span><span class="meta"><b>آزمون مرور</b>' +
+        '<span>از همین واژه‌ها آزمون بگیر</span></span>' + CHEV + '</button>' +
       '<div class="kp-sec"><h2>نشان‌های من</h2><a data-awards role="button" tabindex="0">دیدن همه ‹</a></div>' +
       '<div class="kp-award-strip" data-badges></div>' +
       '<div class="kp-sec"><h2>دسترسی سریع</h2></div>' +
@@ -1153,6 +1195,12 @@
           '<span class="val" data-menu-val="' + i + '"></span>' + CHEV + '</button>';
       }).join('');
     $('[data-edit]', el).addEventListener('click', function () { go('edit'); });
+    $('[data-mistakes]', el).addEventListener('click', function () {
+      if (window.KL && KL.openMistakes) KL.openMistakes();
+    });
+    $('[data-mistakes-quiz]', el).addEventListener('click', function () {
+      if (window.KL && KL.startMistakesQuiz) KL.startMistakesQuiz();
+    });
     wireKey($('[data-awards]', el), function () { go('awards'); });
     $$('[data-menu]', el).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1173,6 +1221,15 @@
         : 'kiara-avatar-default.png';
       if (img.getAttribute('src') !== src) img.src = src;
       img.parentNode.classList.toggle('photo', !!(window.KL && KL.hasPhoto && KL.hasPhoto()));
+      try {
+        var ms = (window.KL && KL.mistakeSummary) ? KL.mistakeSummary()
+          : {total: 0, wrong: 0, marked: 0};
+        setText(el, '[data-mistakes-t]', ms.total
+          ? fa(ms.total) + ' واژه برای مرور' : 'مرور اشتباهات');
+        setText(el, '[data-mistakes-s]', ms.total
+          ? fa(ms.wrong) + ' اشتباه در آزمون‌ها · ' + fa(ms.marked) + ' نشان‌شده'
+          : 'اشتباه‌های آزمون و واژه‌های نشان‌شده اینجا میان');
+      } catch (e) {}
       setText(el, '[data-learned]', txt($('#scr-profile .stat-r b')) || '۰');
       setText(el, '[data-streak]', txt($('#scr-profile .stat-l b')) || '۰');
       $$('#scr-profile .rows .row').forEach(function (row, i) {

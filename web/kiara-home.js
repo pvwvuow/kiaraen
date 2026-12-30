@@ -92,7 +92,7 @@
         '<div class="kh-bar"><i id="kh-lesson-bar"></i></div></div>' +
         '<span class="pct" id="kh-lesson-pct"></span><span class="chev">' + IC.chev + '</span></section>' +
       '<section class="kh-row" id="kh-review"><span class="tile soft">' + IC.phones + '</span>' +
-        '<div class="meta"><b>مرور و اشتباهات</b><span id="kh-review-s"></span>' +
+        '<div class="meta"><b>مرور اشتباهات</b><span id="kh-review-s"></span>' +
         '<div class="kh-bar"><i id="kh-review-bar"></i></div></div>' +
         '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>';
     scr.appendChild(el);
@@ -118,7 +118,7 @@
        own focus stop; Enter/Space only fires on the card itself) */
     [['kh-wotd', 'کلمه امروز، شروع یادگیری'], ['kh-flash', 'فلش‌کارت مرور'],
      ['kh-goal', 'هدف روزانه'], ['kh-lesson', 'ادامه یادگیری'],
-     ['kh-review', 'مرور و اشتباهات'],
+     ['kh-review', 'مرور اشتباهات'],
      ['kh-seeall', 'مشاهده همه مجموعه‌ها']].forEach(function (pair) {
       var n = document.getElementById(pair[0]);
       if (!n) return;
