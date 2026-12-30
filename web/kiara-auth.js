@@ -569,7 +569,13 @@
     if (!AUTH_OK || !isLogged()) return Promise.resolve(false);
     var verifier = startPkce('link-google', 10);
     return token().then(function (at) {
+      /* skip_http_redirect=true is REQUIRED: without it the server
+         answers 302 to Google and fetch follows it cross-origin, which
+         dies as a network/CORS error — the generic «اینترنت رو چک کن»
+         Mohammad saw (2026-12-30) even with manual linking enabled.
+         With it the server returns JSON {url} to open externally. */
       return api('/auth/v1/user/identities/authorize?provider=google' +
+        '&skip_http_redirect=true' +
         '&redirect_to=' + encodeURIComponent(REDIRECT) +
         '&code_challenge=' + b64url(sha256Bytes(verifier)) +
         '&code_challenge_method=s256', {method: 'GET'}, at);
@@ -580,10 +586,19 @@
     }).catch(function (e) {
       clearPkce('link-google');
       var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
-      diag('auth.google', false, code || 'link-fail');
+      var status = (e && e.status) || 0;
+      diag('auth.google', false, code || ('link-fail-' + (status || 'net')));
+      /* honest errors: only a real fetch failure (no HTTP status) is
+         blamed on the connection; server answers say what they are */
       if (K) K.toast(code === 'manual_linking_disabled'
         ? 'اتصال جیمیل هنوز روی سرور فعال نشده'
-        : 'اتصال جیمیل نشد؛ اینترنت رو چک کن و دوباره تلاش کن');
+        : /already|exists/i.test(code)
+          ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده'
+          : status === 401 || /session|expired/i.test(String(e && e.message || ''))
+            ? 'نشستت تموم شده؛ یه بار خروج و ورود کن، بعد اتصال جیمیل رو بزن'
+            : status
+              ? 'اتصال جیمیل نشد؛ سرور خطا داد (' + status + ')، دوباره تلاش کن'
+              : 'اتصال جیمیل نشد؛ اینترنت رو چک کن و دوباره تلاش کن');
       return false;
     });
   }
