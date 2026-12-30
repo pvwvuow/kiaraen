@@ -1434,7 +1434,8 @@
      here for review; no separate «بلد نبودم» button. One union list:
      active mistakes first (more misses + more recent = higher), then
      marked-only words (newest mark first). A word both missed and
-     marked appears once, with both chips. */
+     marked appears once. Only the ×N mistake chip is shown; marked
+     state is already visible from the lit bookmark button. */
   var mquiz = false;
   function smartMistakeList() {
     var byEn = {};
@@ -1488,7 +1489,6 @@
           if (sb) row.insertBefore(c, sb); else row.appendChild(c);
         }
         if (x.n) chip('×' + fa(x.n));
-        if (x.marked) chip('نشان');
       });
     }, 0);
   }
@@ -2861,58 +2861,20 @@
     }
   };
   safe(function () {
-    /* Every async action shows loading (Mohammad 2026-12-30): ANY
-       button/role=button tap gets the spinner + top bar; when the tap
-       starts network work, the spinner stays until the last fetch
-       settles (not a fixed fake pulse). Background fetches with no
-       recent tap never flash the UI. Flows that hold .k-busy with
-       aria-busy themselves are never cleared here. */
     var bar = document.createElement('div');
     bar.className = 'k-loadbar'; bar.setAttribute('aria-hidden', 'true');
     document.body.appendChild(bar);
-    var pendingBtn = null, pendingAt = 0, inflight = 0, clearT = 0;
-    function showBar() {
-      bar.classList.remove('on'); void bar.offsetWidth; bar.classList.add('on');
-    }
-    function release() {
-      if (inflight > 0) return;
-      clearTimeout(clearT);
-      clearT = setTimeout(function () {
-        if (pendingBtn && !pendingBtn.getAttribute('aria-busy'))
-          pendingBtn.classList.remove('k-busy');
-        pendingBtn = null;
-      }, 250);
-    }
     document.addEventListener('click', function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
-      var btn = t.closest('button, [role="button"], .kp-btn, .kbtn, .ksoc, [data-loading]');
-      if (!btn || btn.disabled) return;
-      /* nav/tab taps are instant screen changes, not async work */
-      if (btn.closest && btn.closest('nav, .kp-nav, .tabbar, [data-nav]')) return;
-      pendingBtn = btn; pendingAt = Date.now();
-      showBar();
-      if (!btn.classList.contains('k-busy')) btn.classList.add('k-busy');
-      /* local/instant actions: brief spinner; if a fetch starts, the
-         fetch hook below keeps it until the work really finishes */
-      clearTimeout(clearT);
-      clearT = setTimeout(release, 650);
+      var btn = t.closest('.kp-btn, .kbtn, .ksoc, [data-loading]');
+      if (!btn || btn.disabled || btn.classList.contains('k-busy')) return;
+      bar.classList.remove('on'); void bar.offsetWidth; bar.classList.add('on');
+      btn.classList.add('k-busy');
+      setTimeout(function () {
+        if (!btn.getAttribute('aria-busy')) btn.classList.remove('k-busy');
+      }, 650);
     }, true);
-    if (window.fetch && !window.__kFetchHooked) {
-      window.__kFetchHooked = true;
-      var origFetch = window.fetch;
-      window.fetch = function () {
-        var userDriven = pendingBtn && (Date.now() - pendingAt < 3000);
-        if (userDriven) { inflight++; clearTimeout(clearT); showBar(); }
-        var done = function () { if (userDriven) { inflight--; release(); } };
-        var pr;
-        try { pr = origFetch.apply(this, arguments); }
-        catch (e) { done(); throw e; }
-        if (pr && pr.then) pr.then(done, done);
-        else done();
-        return pr;
-      };
-    }
   });
   /* loading splash (kiara-shell.css) stays until kiara-pages has built
      its overlays; this is only the failsafe if that script dies */

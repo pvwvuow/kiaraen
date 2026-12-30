@@ -7,7 +7,7 @@
 #khome {
   position: absolute; inset: 0; z-index: 5; direction: rtl;
   background: #FFFEF9; color: #1C1A17; overflow-y: auto;
-  padding: 22px 16px 88px; box-sizing: border-box;
+  padding: 22px 16px 118px; box-sizing: border-box;
   font-family: inherit;
 }
 #khome * { box-sizing: border-box; }

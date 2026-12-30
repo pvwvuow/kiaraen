@@ -183,7 +183,7 @@ html.kdark #scr-quiz .kp .opt .kp-letter{color:#FFD34D}
   color:var(--kp-mut)}
 .kp-add img{width:46px;height:46px}
 .kp-saved{display:flex;align-items:center;gap:14px;width:100%;text-align:right;
-  border:none;border-radius:26px;padding:18px 20px;margin-top:6px}
+  border:none;border-radius:26px;padding:18px 20px;margin-top:6px;margin-bottom:11px}
 .kp-saved img.big{width:58px;height:58px}
 .kp-saved b{display:block;font-size:17px;font-weight:800}
 .kp-saved span{font-size:13px;font-weight:700;color:#7A5B00}
