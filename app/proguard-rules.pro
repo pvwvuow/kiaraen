@@ -27,3 +27,19 @@
 -keepclassmembers class com.kiaraen.app.web.KiaraWebHost$Bridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Adivery SDK references optional mediation networks that are not bundled;
+# its consumer rules dontwarn only some of them, R8 fails on the rest.
+-dontwarn com.adcolony.**
+-dontwarn com.applovin.**
+-dontwarn com.appodeal.**
+-dontwarn com.vungle.**
+-dontwarn com.chartboost.**
+-dontwarn com.google.android.gms.ads.**
+-dontwarn com.google.android.gms.internal.ads.**
+-dontwarn com.ironsource.**
+-dontwarn com.mbridge.**
+-dontwarn com.startapp.**
+-dontwarn com.unity3d.**
+-dontwarn com.huawei.hms.ads.**
+-dontwarn linc.com.amplituda.**
