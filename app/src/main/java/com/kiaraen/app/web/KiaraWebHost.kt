@@ -22,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.kiaraen.app.BuildConfig
 import com.kiaraen.app.R
+import com.kiaraen.app.core.Ads
 import com.kiaraen.app.core.AppUpdater
 import com.kiaraen.app.core.ReminderScheduler
 import com.kiaraen.app.core.TtsPlayer
@@ -234,8 +236,21 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             }
         }
 
-        val root = FrameLayout(activity).apply { setBackgroundColor(BG) }
+        // Column: page frame on top, Adivery banner strip below it, so the
+        // banner never covers the page bottom nav or content and the page
+        // simply gets 50dp shorter when an ad loads.
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+        }
+        val pageFrame = FrameLayout(activity)
         root.addView(
+            pageFrame,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+        root.addView(Ads.bannerView(activity))
+        Ads.prepareInterstitial(activity)
+        pageFrame.addView(
             wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
@@ -259,7 +274,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             )
         }
         splash = splashView
-        root.addView(
+        pageFrame.addView(
             splashView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
@@ -544,6 +559,12 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             }
             activity.runOnUiThread { TtsPlayer.speakQueue(app, words, r) }
             return true
+        }
+
+        /** Natural break (quiz/unit-test result): native caps decide. */
+        @JavascriptInterface
+        fun maybeShowInterstitialAd() {
+            Ads.maybeShowInterstitial(activity)
         }
 
         @JavascriptInterface
