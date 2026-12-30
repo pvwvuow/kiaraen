@@ -13,9 +13,9 @@ import com.adivery.sdk.AdiveryBannerAdView
 import com.adivery.sdk.BannerSize
 
 /**
- * Adivery ads (Mohammad's panel, 2026-12-30). Banner sits in its own
- * strip below the WebView so it never covers the bottom nav or content;
- * the strip collapses until an ad actually loads. Interstitial is only
+ * Adivery ads (Mohammad's panel, 2026-12-30). The banner overlays one
+ * of the five in-page slots Mohammad chose (kiara-ads.js reports the
+ * visible slot's rect); there is no bottom bar. Interstitial is only
  * offered at a natural break (quiz/unit-test result, via the JS bridge)
  * with a frequency cap. Test ads are ON in the panel for now — turn the
  * panel toggle off before real-user release.
@@ -41,25 +41,26 @@ object Ads {
         }.onFailure { Log.w("KiaraAds", "configure failed", it) }
     }
 
-    /** Banner strip: GONE until loaded, so no-fill leaves no empty gap. */
-    fun bannerView(activity: Activity): View {
-        val strip = FrameLayout(activity).apply {
-            visibility = View.GONE
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
+    /**
+     * In-page banner overlay: one banner view inside a full-screen
+     * pass-through container above the WebView. JS reports the visible
+     * slot rect (CSS px == dp) via [moveBanner]; the banner is GONE
+     * until an ad loads AND a slot is on screen, so it never covers
+     * buttons, the bottom nav, or empty space.
+     */
+    fun bannerOverlay(activity: Activity, onLoaded: () -> Unit): View {
+        val density = activity.resources.displayMetrics.density
         val banner = AdiveryBannerAdView(activity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
+            visibility = View.GONE
             setPlacementId(BANNER_PLACEMENT)
             setBannerSize(BannerSize.BANNER)
             setBannerAdListener(object : AdiveryAdListener() {
                 override fun onAdLoaded() {
-                    activity.runOnUiThread { strip.visibility = View.VISIBLE }
+                    activity.runOnUiThread {
+                        bannerLoaded = true
+                        onLoaded()
+                        applyBannerRect(density)
+                    }
                 }
                 override fun onError(reason: String) {
                     // Docs: onError is log-only, never drive app logic from it.
@@ -67,10 +68,45 @@ object Ads {
                 }
             })
         }
-        strip.addView(banner)
+        bannerView = banner
+        val overlay = FrameLayout(activity).apply {
+            // touches pass through everywhere except on the banner itself
+            isClickable = false
+            isFocusable = false
+            addView(banner, FrameLayout.LayoutParams(0, 0))
+        }
         runCatching { banner.loadAd() }
             .onFailure { Log.w("KiaraAds", "banner load failed", it) }
-        return strip
+        return overlay
+    }
+
+    @Volatile private var bannerLoaded = false
+    private var bannerView: AdiveryBannerAdView? = null
+    @Volatile private var slotRect: FloatArray? = null
+
+    /** JS bridge: visible slot rect in CSS px, or width 0 = hide. */
+    fun moveBanner(activity: Activity, x: Double, y: Double, w: Double, h: Double) {
+        slotRect = if (w > 0 && h > 0) floatArrayOf(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()) else null
+        val density = activity.resources.displayMetrics.density
+        activity.runOnUiThread { applyBannerRect(density) }
+    }
+
+    private fun applyBannerRect(density: Float) {
+        val banner = bannerView ?: return
+        val r = slotRect
+        if (!bannerLoaded || r == null) {
+            banner.visibility = View.GONE
+            return
+        }
+        val lp = FrameLayout.LayoutParams(
+            (r[2] * density).toInt(),
+            (r[3] * density).toInt(),
+        ).apply {
+            leftMargin = (r[0] * density).toInt()
+            topMargin = (r[1] * density).toInt()
+        }
+        banner.layoutParams = lp
+        banner.visibility = View.VISIBLE
     }
 
     fun prepareInterstitial(activity: Activity) {

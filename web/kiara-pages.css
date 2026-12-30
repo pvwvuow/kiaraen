@@ -1122,3 +1122,9 @@ html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
 .kp-crop-btns .kp-btn{flex:1}
 .kp-ava-pick .big.photo img{width:100%;height:100%;object-fit:cover}
 .kp-profile-hero .ava.photo img{width:100%;height:100%;object-fit:cover}
+
+/* Adivery in-page banner slots (Mohammad 2026-12-30): collapsed until
+   native reports a loaded ad, then exactly one 50px slot is reserved
+   and the native banner overlays it (kiara-ads.js reports the rect). */
+.kiara-adslot{display:none;height:50px;margin:10px 0;border-radius:14px;overflow:hidden}
+body.kiara-ad-loaded .kiara-adslot{display:block}

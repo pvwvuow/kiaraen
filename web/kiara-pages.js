@@ -103,6 +103,7 @@
       top(o.title, o.sub, o.icon) +
       '<div class="kp-flash-meta"><span class="kp-pill" data-pill>' + clay(o.pillIcon) +
         '<span data-pill-t></span></span></div>' +
+      (o.adSlot ? '<div class="kiara-adslot" data-adslot="learn"></div>' : '') +
       '<div data-main>' +
         '<div class="kp-stack"><div class="kp-undercard" data-under aria-hidden="true"><span data-under-label></span><b data-under-word></b></div><div class="kp-flash" data-card tabindex="0" role="button" aria-pressed="false" aria-label="نمایش معنی واژه">' +
           '<span class="kp-pill lvl" data-lvl style="display:none"></span>' +
@@ -371,7 +372,7 @@
   }
   function buildLearn() {
     buildFlash('learn', {
-      title: 'یادگیری', sub: '', icon: 'book', pillIcon: 'cards', bookmark: true, nav: true,
+      title: 'یادگیری', sub: '', icon: 'book', pillIcon: 'cards', bookmark: true, nav: true, adSlot: true,
       hint: 'برای دیدن معنی، کارت را لمس کن', ok: 'بلدم', okIcon: 'check',
       later: 'بلد نیستم', laterIcon: 'clock', doneA: 'آزمون سریع', doneB: 'بازگشت',
       cardId: 'l-fcard', wordId: 'l-word', phonId: 'l-phon', meanId: 'l-mean',
@@ -492,6 +493,7 @@
       '<div class="kp-sec"><h2>🪜 درس‌به‌درس</h2>' +
         '<span class="kp-pill" data-book-prog></span></div>' +
       '<div data-lessons></div>' +
+      '<div class="kiara-adslot" data-adslot="words"></div>' +
       '<div class="kp-sec"><h2>مجموعه‌های من</h2><a data-all role="button" tabindex="0">نمایش همه ‹</a></div>' +
       '<div class="kp-shelf" data-shelf></div>' +
       '<div class="kp-sec"><h2>کشف مجموعه‌ها</h2><a data-all2 role="button" tabindex="0">نمایش همه ‹</a></div>' +
@@ -1009,6 +1011,7 @@
         '<div class="kp-stat">' + clay('flame') + '<b data-streak>۰</b><span>روز پیوسته</span></div>' +
         '<div class="kp-stat">' + clay('clock') + '<b data-mins>۰</b><span>دقیقه تمرین امروز</span></div>' +
       '</div>' +
+      '<div class="kiara-adslot" data-adslot="week"></div>' +
       '<div class="kp-sec"><h2>هفت روز اخیر</h2><span class="kp-pill" data-week-pct></span></div>' +
       '<section class="kp-card kp-week"><div class="kp-bars" data-bars></div></section>' +
       '<div class="kp-sec"><h2>تسلط واژه‌ها</h2></div>' +
@@ -1136,6 +1139,7 @@
         '<h2 data-name></h2><div class="sub" data-sub></div>' +
         '<button class="edit" data-edit>' + clay('pencil') + 'ویرایش پروفایل</button>' +
       '</section>' +
+      '<div class="kiara-adslot" data-adslot="profile"></div>' +
       '<div class="kp-duo">' +
         '<div class="kp-stat">' + clay('book') + '<b data-learned>۰</b><span>واژه آموخته</span></div>' +
         '<div class="kp-stat">' + clay('flame') + '<b data-streak>۰</b><span>روز پیوسته</span></div>' +
@@ -1569,7 +1573,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.24';
+  var FALLBACK_VERSION = '0.10.25';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();

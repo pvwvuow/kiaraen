@@ -236,9 +236,9 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             }
         }
 
-        // Column: page frame on top, Adivery banner strip below it, so the
-        // banner never covers the page bottom nav or content and the page
-        // simply gets 50dp shorter when an ad loads.
+        // Full-screen page frame; the Adivery banner overlays one of the
+        // five in-page slots Mohammad chose (no bottom bar — removed
+        // 2026-12-30 at his order).
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
@@ -248,7 +248,6 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             pageFrame,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
-        root.addView(Ads.bannerView(activity))
         Ads.prepareInterstitial(activity)
         pageFrame.addView(
             wv,
@@ -274,6 +273,19 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             )
         }
         splash = splashView
+        // Banner overlay above the page, below the splash. When the ad
+        // loads, the page expands its slots and reports the visible one.
+        pageFrame.addView(
+            Ads.bannerOverlay(activity) {
+                webView?.evaluateJavascript(
+                    "window.KiaraAdLoaded && KiaraAdLoaded()", null,
+                )
+            },
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         pageFrame.addView(
             splashView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -565,6 +577,12 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         @JavascriptInterface
         fun maybeShowInterstitialAd() {
             Ads.maybeShowInterstitial(activity)
+        }
+
+        /** Visible in-page ad slot rect (CSS px); width 0 hides the banner. */
+        @JavascriptInterface
+        fun reportAdSlot(x: Double, y: Double, w: Double, h: Double) {
+            Ads.moveBanner(activity, x, y, w, h)
         }
 
         @JavascriptInterface

@@ -85,6 +85,7 @@
           '<b>هدف روزانه</b><span id="kh-goal-sub"></span>' +
           '<div class="kh-bar"><i id="kh-goal-bar"></i></div></section>' +
       '</div>' +
+      '<div class="kiara-adslot" data-adslot="home"></div>' +
       '<div class="kh-sec"><h2>ادامه یادگیری</h2><a id="kh-seeall">مشاهده همه ‹</a></div>' +
       '<section class="kh-row" id="kh-lesson"><span class="tile">' + IC.book + '</span>' +
         '<div class="meta"><b id="kh-lesson-t"></b><span id="kh-lesson-s"></span>' +

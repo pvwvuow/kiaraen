@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.10.24"
+        versionCode = 39
+        versionName = "0.10.25"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -199,7 +199,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             append("<script src=\"kiara-fit.js\"></script>\n")
         }
         html = html.replaceFirst("</head>", head + "</head>")
-        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n<script src=\"kiara-home.js\"></script>\n<script src=\"kiara-pages.js\"></script>\n<script src=\"kiara-duel.js\"></script>\n"
+        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n<script src=\"kiara-home.js\"></script>\n<script src=\"kiara-pages.js\"></script>\n<script src=\"kiara-duel.js\"></script>\n<script src=\"kiara-ads.js\"></script>\n"
         val end = html.lastIndexOf("</body>")
         html = if (end >= 0) html.substring(0, end) + tail + html.substring(end) else html + tail
         dest.resolve("index.html").writeText(html, Charsets.UTF_8)
