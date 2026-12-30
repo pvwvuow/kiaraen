@@ -789,7 +789,7 @@ html.kdark #scr-signup .kp-auth-hero{padding:15px 17px}
 .kp-auth-sheet{margin:13px 0 0;padding:17px 16px 15px}
 html.kdark .kp-auth-sheet{margin:13px 0 0;padding:17px 16px 15px}
 .kp .klab{display:block;font-size:12.5px!important;margin:0 3px 6px!important}
-.kp .kin{height:48px!important;font-size:15px!important;padding:0 14px!important;
+.kp .kin{height:48px!important;font-size:16px!important;padding:0 14px!important;scroll-margin-bottom:120px;
   margin:0 0 13px!important;border-radius:14px!important;border-width:1.5px}
 .kp .kin::placeholder{color:#9A9587;opacity:1}
 .kp .kbtn{height:48px!important;min-height:48px;font-size:15px!important;

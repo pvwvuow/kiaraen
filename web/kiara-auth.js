@@ -1490,9 +1490,9 @@
             '<div class="kerr" id="k-lerr" role="alert" aria-live="polite"></div>' +
             '<div class="kinfo" id="k-linfo" role="status" aria-live="polite"></div>' +
             '<label class="klab" for="k-lemail">ایمیل</label>' +
-            '<input class="kin" id="k-lemail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
+            '<input class="kin" id="k-lemail" enterkeyhint="next" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
             '<label class="klab" for="k-lpass">رمز عبور</label>' +
-            '<input class="kin" id="k-lpass" type="password" autocomplete="current-password" placeholder="••••••••">' +
+            '<input class="kin" id="k-lpass" enterkeyhint="done" type="password" autocomplete="current-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-lgo">ورود</button>' +
             '<button class="kforgot" id="k-go-forgot">رمزت رو فراموش کردی؟</button>' +
             '<div class="kdiv">یا</div>' +
@@ -1517,11 +1517,11 @@
             '<div class="kerr" id="k-serr" role="alert" aria-live="polite"></div>' +
             '<div class="kinfo" id="k-sinfo" role="status" aria-live="polite"></div>' +
             '<label class="klab" for="k-sname">اسمت چیست؟</label>' +
-            '<input class="kin" id="k-sname" type="text" autocomplete="name" placeholder="مثلاً: زبان‌آموز" style="direction:rtl;text-align:right">' +
+            '<input class="kin" id="k-sname" enterkeyhint="next" type="text" autocomplete="name" placeholder="مثلاً: زبان‌آموز" style="direction:rtl;text-align:right">' +
             '<label class="klab" for="k-semail">ایمیل</label>' +
-            '<input class="kin" id="k-semail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
+            '<input class="kin" id="k-semail" enterkeyhint="next" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
             '<label class="klab" for="k-spass">رمز عبور (حداقل ۸ حرف)</label>' +
-            '<input class="kin" id="k-spass" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
+            '<input class="kin" id="k-spass" enterkeyhint="done" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
             '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
             '<div class="kdiv">یا</div>' +
@@ -1546,7 +1546,7 @@
             '<div class="kerr" id="k-ferr" role="alert" aria-live="polite"></div>' +
             '<div class="kinfo" id="k-finfo" role="status" aria-live="polite"></div>' +
             '<label class="klab" for="k-femail">ایمیل</label>' +
-            '<input class="kin" id="k-femail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
+            '<input class="kin" id="k-femail" enterkeyhint="done" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">' +
             '<button class="kbtn" id="k-fgo">ارسال لینک بازیابی</button>' +
           '</div>' +
           '<div class="kalt"><p>رمزت یادت اومد؟</p><button id="k-forgot-login">ورود</button></div>' +
@@ -1565,12 +1565,12 @@
             '<div class="kerr" id="k-rerr" role="alert" aria-live="polite"></div>' +
             '<div id="k-rcur-wrap" style="display:none">' +
               '<label class="klab" for="k-rcur">رمز فعلی</label>' +
-              '<input class="kin" id="k-rcur" type="password" autocomplete="current-password" placeholder="••••••••">' +
+              '<input class="kin" id="k-rcur" enterkeyhint="next" type="password" autocomplete="current-password" placeholder="••••••••">' +
             '</div>' +
             '<label class="klab" for="k-rpass">رمز تازه (حداقل ۸ حرف)</label>' +
-            '<input class="kin" id="k-rpass" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
+            '<input class="kin" id="k-rpass" enterkeyhint="next" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<label class="klab" for="k-rpass2">تکرار رمز تازه</label>' +
-            '<input class="kin" id="k-rpass2" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
+            '<input class="kin" id="k-rpass2" enterkeyhint="done" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-rgo">ذخیره رمز تازه</button>' +
           '</div>' +
           '<button class="kguest" id="k-rcancel">بی‌خیال، برگرد</button>' +
@@ -1698,6 +1698,31 @@
       var el = document.getElementById(id);
       if (el) el.addEventListener('click', function (e) { e.preventDefault(); fn(e); });
     }
+    /* Keyboard field-to-field (Mohammad 2026-12-30: glitches jumping
+       between signup/login fields). Enter used to submit/close the
+       keyboard and the page jumped as it reopened on the next field.
+       Now Enter moves focus to the next field in the same screen
+       (keyboard stays open, no resize jump) and only the last field
+       triggers the primary button. preventScroll stops the browser's
+       own abrupt scroll-into-view fighting the keyboard resize. */
+    $$('.kin').forEach(function (inp) {
+      inp.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        var scr = inp.closest ? inp.closest('.scr') : null;
+        var fields = scr ? $$('.kin', scr).filter(function (f) {
+          return f.offsetParent !== null && !f.disabled;
+        }) : [];
+        var i = fields.indexOf(inp);
+        if (i >= 0 && i + 1 < fields.length) {
+          try { fields[i + 1].focus({preventScroll: true}); }
+          catch (err) { fields[i + 1].focus(); }
+        } else if (scr) {
+          var btn = scr.querySelector('.kbtn');
+          if (btn && !btn.disabled) btn.click();
+        }
+      });
+    });
     $$('.k-google').forEach(function (b) {
       b.addEventListener('click', function (e) {
         e.preventDefault();
