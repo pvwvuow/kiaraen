@@ -5,12 +5,20 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
    من under ویرایش پروفایل, یادگیری between the جلد/یونیت pill and the
    card. Slots stay collapsed until native reports a loaded ad; then this
    reporter sends the visible slot's viewport rect to the native bridge,
-   which overlays the one banner view exactly there. No bottom bar. */
+   which overlays the one banner view exactly there. No bottom bar.
+
+   Scroll tracking (v0.10.28): scroll events alone lag the compositor by
+   a frame or two, so the overlay visibly floated/jumped while scrolling
+   (Mohammad's phone). Instead, while anything is moving we run a
+   requestAnimationFrame loop: rAF fires in step with the frame being
+   drawn, so the rect read there is that frame's true slot position.
+   The loop stops after a few stable frames. Positions are sent as
+   unrounded floats (rounding made the banner step in whole pixels). */
 (function () {
-  var last = '';
+  var lastX = -9999, lastY = -9999, lastW = -1, lastH = -1;
   function report() {
     var bridge = window.KiaraNative;
-    if (!bridge || !bridge.reportAdSlot) return;
+    if (!bridge || !bridge.reportAdSlot) return false;
     var pick = null;
     /* a sheet/modal over the page must not have the banner floating on it */
     var sheet = document.querySelector('.kp-sheet.on, .modal.on');
@@ -24,34 +32,39 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
             r.right <= window.innerWidth) { pick = r; break; }
       }
     }
-    var key = pick ? [Math.round(pick.left), Math.round(pick.top),
-      Math.round(pick.width), Math.round(pick.height)].join(',') : 'hide';
-    if (key === last) return;
-    last = key;
-    try {
-      if (pick) bridge.reportAdSlot(pick.left, pick.top, pick.width, pick.height);
-      else bridge.reportAdSlot(-1, -1, 0, 0);
-    } catch (e) {}
+    var x = pick ? pick.left : -1, y = pick ? pick.top : -1;
+    var w = pick ? pick.width : 0, h = pick ? pick.height : 0;
+    if (Math.abs(x - lastX) < 0.02 && Math.abs(y - lastY) < 0.02 &&
+        w === lastW && h === lastH) return false;
+    lastX = x; lastY = y; lastW = w; lastH = h;
+    try { bridge.reportAdSlot(x, y, w, h); } catch (e) {}
+    return true;
   }
-  var queued = false;
-  function queue() {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(function () { queued = false; report(); });
+  var tracking = false, stableFrames = 0;
+  function track() {
+    if (report()) stableFrames = 0; else stableFrames++;
+    if (stableFrames < 10) requestAnimationFrame(track);
+    else tracking = false;
+  }
+  function startTrack() {
+    stableFrames = 0;
+    if (tracking) return;
+    tracking = true;
+    requestAnimationFrame(track);
   }
   /* native calls this once the banner actually loads (no fill = slots
      stay collapsed, no empty gaps) */
   window.KiaraAdLoaded = function () {
     document.body.classList.add('kiara-ad-loaded');
-    last = '';
-    requestAnimationFrame(function(){requestAnimationFrame(report);});
+    lastX = -9999;
+    startTrack();
   };
-  document.addEventListener('scroll', report, true);
-  window.addEventListener('resize', queue);
+  document.addEventListener('scroll', startTrack, true);
+  window.addEventListener('resize', startTrack);
   if (window.MutationObserver) {
-    new MutationObserver(queue).observe(document.body,
+    new MutationObserver(startTrack).observe(document.body,
       { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
   }
-  setInterval(report, 700);
-  queue();
+  setInterval(startTrack, 700);
+  startTrack();
 })();

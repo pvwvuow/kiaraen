@@ -83,18 +83,31 @@ object Ads {
     private var bannerView: AdiveryBannerAdView? = null
     @Volatile private var slotRect: FloatArray? = null
 
-    /** JS bridge: visible slot rect in CSS px, or width 0 = hide. */
+    @Volatile private var bannerShown = false
+
+    /**
+     * JS bridge: visible slot rect in CSS px, or width 0 = hide.
+     * Called from the JS binder thread once per animation frame while
+     * scrolling. Translation is applied directly here — hopping through
+     * runOnUiThread added a frame of lag, so the banner floated and
+     * jumped against its slot (Mohammad's phone, v0.10.27).
+     * setTranslationX/Y only update the render node, no layout; the
+     * visibility toggle (which can request layout) still goes through
+     * the UI thread, and only when it actually changes.
+     */
     fun moveBanner(activity: Activity, x: Double, y: Double, w: Double, h: Double) {
         slotRect = if (w > 0 && h > 0) floatArrayOf(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()) else null
-        val density = activity.resources.displayMetrics.density
-        activity.runOnUiThread { applyBannerRect(density) }
+        applyBannerRect(activity.resources.displayMetrics.density)
     }
 
     private fun applyBannerRect(density: Float) {
         val banner = bannerView ?: return
         val r = slotRect
         if (!bannerLoaded || r == null) {
-            banner.visibility = View.GONE
+            if (bannerShown) {
+                bannerShown = false
+                banner.post { banner.visibility = View.GONE }
+            }
             return
         }
         // BannerSize.BANNER is exactly 320x50dp. Never stretch the view
@@ -105,7 +118,10 @@ object Ads {
         val bw = minOf(r[2], 320f)
         banner.translationX = (r[0] + (r[2] - bw) / 2f) * density
         banner.translationY = (r[1] + (r[3] - 50f) / 2f) * density
-        banner.visibility = View.VISIBLE
+        if (!bannerShown) {
+            bannerShown = true
+            banner.post { banner.visibility = View.VISIBLE }
+        }
     }
 
     fun prepareInterstitial(activity: Activity) {

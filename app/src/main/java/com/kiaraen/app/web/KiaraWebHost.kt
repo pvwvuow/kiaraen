@@ -268,6 +268,16 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 ImageView(activity).apply {
                     setImageResource(R.drawable.khead)
                     contentDescription = null
+                    // One gentle settle-in, once (Mohammad 2026-12-30:
+                    // the avatar seemed to move back and forth several
+                    // times across the splash handovers). A single
+                    // 500ms ease from 97% — no loop, no bounce — then
+                    // perfectly still until the fade-out.
+                    scaleX = 0.97f
+                    scaleY = 0.97f
+                    animate().scaleX(1f).scaleY(1f).setDuration(500)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
                 },
                 FrameLayout.LayoutParams(dp(205), dp(205), Gravity.CENTER),
             )

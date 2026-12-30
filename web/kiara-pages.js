@@ -1573,7 +1573,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.27';
+  var FALLBACK_VERSION = '0.10.28';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1769,7 +1769,12 @@
     wireTop(el);
     wireUpdate(el);
     $('[data-logout]', el).addEventListener('click', function () {
-      clickEl(document.getElementById('s-logout'));
+      /* #s-logout was an old-prototype row that no longer exists in the
+         .kp settings page, so clicking it did nothing and Gmail/Google
+         users could not sign out at all (Mohammad 2026-12-30). Call
+         the real logout directly. */
+      if (window.KiaraAuth && KiaraAuth.logout) KiaraAuth.logout();
+      else clickEl(document.getElementById('s-logout'));
     });
     /* privacy sheet + account deletion: real server delete via
        KiaraAuth.deleteAccount (RPC 00008), never a fake success */

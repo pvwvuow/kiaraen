@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.27';
+  var APP_VERSION = '0.10.28';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -555,6 +555,38 @@
     openExternal(url);
     return Promise.resolve(true);
   }
+  /* Link Google/Gmail to the CURRENT account (Mohammad 2026-12-30:
+     signed in with Telegram, he could not also register Gmail — both
+     must land on the same account). Supabase manual identity linking:
+     the authorize call carries this session's token, so the Google
+     identity binds to this user (same uid, same progress — nothing
+     merges or moves). If that Gmail already owns a separate account,
+     Supabase refuses (identity_already_exists) and we say so instead
+     of silently switching accounts. Requires "Allow manual linking"
+     in Supabase Auth settings; without it the server answers
+     manual_linking_disabled and we surface that honestly. */
+  function linkGoogle() {
+    if (!AUTH_OK || !isLogged()) return Promise.resolve(false);
+    var verifier = startPkce('link-google', 10);
+    return token().then(function (at) {
+      return api('/auth/v1/user/identities/authorize?provider=google' +
+        '&redirect_to=' + encodeURIComponent(REDIRECT) +
+        '&code_challenge=' + b64url(sha256Bytes(verifier)) +
+        '&code_challenge_method=s256', {method: 'GET'}, at);
+    }).then(function (r) {
+      if (!r || !/^https:/.test(r.url || '')) throw new Error('no url');
+      openExternal(r.url);
+      return true;
+    }).catch(function (e) {
+      clearPkce('link-google');
+      var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
+      diag('auth.google', false, code || 'link-fail');
+      if (K) K.toast(code === 'manual_linking_disabled'
+        ? 'اتصال جیمیل هنوز روی سرور فعال نشده'
+        : 'اتصال جیمیل نشد؛ اینترنت رو چک کن و دوباره تلاش کن');
+      return false;
+    });
+  }
   /* Called by the Android shell with the kiaraen://auth/callback URL. */
   function handleCallback(url) {
     /* cold start from the browser can deliver before wire() ran */
@@ -579,9 +611,16 @@
     var saved = cands[0] || null;
     var purpose = (saved && saved.purpose) || 'google';
     if (q.error || q.error_description) {
+      if (purpose === 'link-google') clearPkce('link-google');
+      var errText = String(q.error_code || q.error || '') + ' ' +
+        String(q.error_description || '');
       if (K) K.toast(purpose === 'recovery'
         ? 'لینک بازیابی منقضی یا استفاده‌شده است؛ دوباره درخواست بده'
-        : 'ورود کامل نشد؛ دوباره تلاش کن');
+        : purpose === 'link-google'
+          ? (/already|exists/i.test(errText)
+            ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده، اول باید اون حساب با این یکی ادغام بشه'
+            : 'اتصال جیمیل کامل نشد؛ دوباره تلاش کن')
+          : 'ورود کامل نشد؛ دوباره تلاش کن');
       if (K && purpose === 'recovery') K.go('forgot', false);
       return Promise.resolve(false);
     }
@@ -625,6 +664,10 @@
         if (K) { K.go('reset', false); K.toast('حالا یه رمز تازه بذار'); }
         paintAccount();
       } else {
+        if (purpose === 'link-google') {
+          diag('auth.google', true, 'linked');
+          if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+        }
         afterAuth(purpose === 'signup' ? 'up' : 'in');
       }
       return true;
@@ -994,7 +1037,18 @@
       /* unlinked will never fix itself by retrying — stop until the
          user links Telegram (link flow calls ensureBotSync again) */
       if (res && (res.reason === 'logged-out' || res.reason === 'recovery' ||
-                  res.reason === 'unlinked')) return;
+                  res.reason === 'unlinked')) {
+        /* Gmail/Google account with no Telegram bound: bot progress
+           cannot sync and it used to fail silently, looking like
+           "sync does not happen at all" (Mohammad 2026-12-30). Say
+           why, once per session, and point at the link row. */
+        if (res.reason === 'unlinked' && !window.__kUnlinkedTold) {
+          window.__kUnlinkedTold = true;
+          diag('sync.bot', false, 'unlinked-guidance');
+          if (K) K.toast('برای سینک با ربات تلگرام، از تنظیمات «اتصال تلگرام» رو بزن');
+        }
+        return;
+      }
       var delays = [5000, 15000, 45000, 120000, 300000];
       var d = delays[Math.min(botSyncAttempt, delays.length - 1)];
       botSyncAttempt++;
@@ -1281,7 +1335,12 @@
           if (!hasData) return Sync.push(); // fresh account: upload what we have
           return false;
         })
-        .catch(function () { return false; });
+        .catch(function (e) {
+          diag('sync.cloud', false, 'pull', {status: (e && e.status) || 0,
+            msg: String((e && e.body && (e.body.code || e.body.message)) ||
+              (e && e.message) || '').slice(0, 80)});
+          return false;
+        });
     });
   };
   Sync.onStateSaved = function () {
@@ -1337,8 +1396,8 @@
     return patchProfileRow(uid(), {daily_goal: g});
   }
   window.KiaraAuth = {handleCallback: handleCallback, signInGoogle: signInGoogle,
-                      signInTelegram: signInTelegram, unlinkTelegram: unlinkTelegram, botSync: botSync,
-                      deleteAccount: deleteAccount, isLogged: isLogged,
+                      signInTelegram: signInTelegram, unlinkTelegram: unlinkTelegram, linkGoogle: linkGoogle, botSync: botSync,
+                      deleteAccount: deleteAccount, logout: doLogout, isLogged: isLogged,
                       isGuest: isGuest, accessToken: token,
                       setDisplayName: setDisplayName, setDailyGoal: setDailyGoal,
                       recoveryPending: recoveryPending};
@@ -1829,6 +1888,18 @@
         '<span class="val" id="k-tg-v"></span>';
       acct.parentNode.insertBefore(row3, acct.nextSibling);
     }
+    var gRow = document.getElementById('s-google');
+    if (!gRow && acct) {
+      var rowG = document.createElement('div');
+      rowG.className = 'mrow';
+      rowG.id = 's-google';
+      rowG.style.cursor = 'pointer';
+      rowG.innerHTML = GLOGO.replace('<svg ', '<svg class="mic" ') +
+        '<div class="mtxt"><b id="k-g-t">اتصال جیمیل</b><span id="k-g-s">با جیمیل هم وارد همین حساب شو</span></div>' +
+        '<span class="val" id="k-g-v"></span>';
+      var tgAnchor = document.getElementById('s-telegram') || acct;
+      tgAnchor.parentNode.insertBefore(rowG, tgAnchor.nextSibling);
+    }
     var pwRow = document.getElementById('s-password');
     if (!pwRow && acct) {
       var row4 = document.createElement('div');
@@ -1867,6 +1938,14 @@
     paintDark();
     var pwRow2 = document.getElementById('s-password');
     if (pwRow2) pwRow2.style.display = (isLogged() && !isTelegramAccount()) ? '' : 'none';
+    var gRow2 = document.getElementById('s-google');
+    if (gRow2) {
+      gRow2.style.display = isLogged() ? '' : 'none';
+      var gS = document.getElementById('k-g-s');
+      if (gS && s) gS.textContent = isTelegramAccount()
+        ? 'با جیمیل هم وارد همین حساب شو'
+        : (s.email || 'با جیمیل هم وارد همین حساب شو');
+    }
     var tgT = document.getElementById('k-tg-t');
     if (tgT && !isLogged()) {
       /* sign-out paths without a reload (recovery cancel, expired
@@ -1904,17 +1983,24 @@
          wiped it in the owner-mismatch guard */
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       if (Sync.dirtyPush) {
+        if (window.__kLogoutForce) { window.__kLogoutForce = false; }
+        else {
         K.toast('در حال همگام‌سازی پیشرفتت…');
         Sync.push().then(function (ok) {
           if (!ok) {
-            K.toast('همگام‌سازی نشد؛ اینترنت رو چک کن و دوباره خارج شو تا پیشرفتت گم نشه');
+            /* never trap the user in the account: progress stays on
+               this phone under its owner, and the next tap signs out */
+            window.__kLogoutForce = true;
+            K.toast('همگام‌سازی نشد؛ اینترنت رو چک کن. پیشرفتت روی گوشی می‌مونه؛ برای خروج دوباره بزن');
             return;
           }
           Sync.dirtyPush = false;
           doLogout();
         });
         return;
+        }
       }
+      window.__kLogoutForce = false;
       signOut();
       setGuest(false);
       K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
@@ -1958,6 +2044,10 @@
           });
         }
       });
+    } else if (hit('#s-google')) {
+      stop(); e.stopImmediatePropagation();
+      if (!isLogged()) { if (K) K.go('login', false); }
+      else linkGoogle();
     } else if (hit('#s-password')) {
       stop(); e.stopImmediatePropagation();
       if (!isLogged()) { if (K) K.go('login', false); }
