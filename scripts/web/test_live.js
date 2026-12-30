@@ -8,6 +8,16 @@ const fs = require('fs');
 const path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'kiara-live.js'), 'utf8');
 
+/* every shipped script must parse: a publish step once added a stray quote
+   to kiara-home.js and the release opened with the old UI (0.10.14, 0.10.22) */
+{
+  const webDir = path.join(__dirname, '..', '..', 'web');
+  for (const f of fs.readdirSync(webDir).filter((n) => n.endsWith('.js'))) {
+    try { new (require('vm').Script)(fs.readFileSync(path.join(webDir, f), 'utf8'), {filename: f}); }
+    catch (e) { console.error('FAIL syntax ' + f + ': ' + e.message); process.exit(1); }
+  }
+}
+
 let failures = 0;
 function eq(actual, expected, label) {
   const ok = actual === expected;

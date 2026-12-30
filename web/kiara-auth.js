@@ -16,7 +16,7 @@
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
       YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
-      PKEY = 'kiara.pkce.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
+      PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
   var APP_VERSION = '0.10.22';
@@ -240,6 +240,49 @@
     });
     return r;
   }
+  /* the server rejected the refresh token: tell the user now, instead of
+     an unexplained jump to login on some later tap */
+  function sessionExpired() {
+    try {
+      paintAccount();
+      if (!K || isGuest()) return;
+      K.go('login', false);
+      K.toast('نشستت تموم شده؛ دوباره وارد شو');
+    } catch (e) {}
+  }
+
+  /* ── «signing in…» cover ──
+     Between a successful sign-in and the home screen the app still pulls
+     the cloud state. Without a cover the form stayed tappable, Back could
+     leave the app, and a late jump to home yanked the user mid-action. */
+  var authBusyT = 0;
+  function authBusy(on) {
+    clearTimeout(authBusyT);
+    if (typeof document === 'undefined' || !document.body) return;
+    var el = document.getElementById('k-authbusy');
+    if (!on) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'k-authbusy';
+      el.setAttribute('role', 'status');
+      el.setAttribute('dir', 'rtl');
+      el.textContent = 'در حال ورود…';
+      el.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;display:flex;' +
+        'align-items:center;justify-content:center;background:rgba(22,20,17,.72);color:#fff;' +
+        'font:800 18px Estedad,sans-serif';
+      document.body.appendChild(el);
+    }
+    /* never trap the user: the cover always lifts */
+    authBusyT = setTimeout(function () { authBusy(false); }, 30000);
+  }
+  function authBack() {
+    if (document.getElementById('k-authbusy')) return true;
+    var cur = document.querySelector('.scr.on');
+    var id = cur ? cur.id.replace('scr-', '') : '';
+    if (K && (id === 'signup' || id === 'forgot')) { K.go('login', false); return true; }
+    return false;
+  }
+
   var refreshing = null;
   function refresh() {
     var s = getSess();
@@ -258,7 +301,10 @@
       }).catch(function (e) {
         refreshing = null;
         var cur = getSess();
-        if ((e.status === 400 || e.status === 401) && cur && cur.rt === rt0) setSess(null);
+        if ((e.status === 400 || e.status === 401) && cur && cur.rt === rt0) {
+          setSess(null);
+          sessionExpired();
+        }
         return false;
       });
     }
@@ -389,6 +435,7 @@
     var s = getSess();
     if (s && s.uid) { var m = meta(); m.owner = s.uid; try { localStorage.setItem(YKEY, JSON.stringify(m)); } catch (e) {} }
     setRecoveryPending(false);
+    setTgPending(null);
     setSess(null);
     if (s && s.at) { try { api('/auth/v1/logout?scope=local', { method: 'POST' }, s.at).catch(function () {}); } catch (e) {} }
   }
@@ -408,7 +455,7 @@
       if (uid() !== startUid) return true;
       try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
       setSess(null); setGuest(false);
-      [STKEY, YKEY, BKEY, AKEY, PKEY, RKEY].forEach(function (k) {
+      [STKEY, YKEY, BKEY, AKEY, PKEY, RKEY, TKEY].forEach(function (k) {
         try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
       });
       try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
@@ -510,6 +557,8 @@
   }
   /* Called by the Android shell with the kiaraen://auth/callback URL. */
   function handleCallback(url) {
+    /* cold start from the browser can deliver before wire() ran */
+    if (!K) K = window.KIARA || null;
     var q = {};
     String(url || '').replace(/[?#](.*)$/, function (_, rest) {
       rest.split('&').forEach(function (kv) {
@@ -562,6 +611,7 @@
           throw e;
         });
     };
+    authBusy(true);
     return trySlot(0).then(function (res) {
       var r = res.r; purpose = res.purpose || purpose;
       clearPkce(purpose);
@@ -571,6 +621,7 @@
         // anything else in the app is reachable.
         setGuest(false);
         setRecoveryPending(true);
+        authBusy(false);
         if (K) { K.go('reset', false); K.toast('حالا یه رمز تازه بذار'); }
         paintAccount();
       } else {
@@ -578,6 +629,7 @@
       }
       return true;
     }).catch(function () {
+      authBusy(false);
       if (K) K.toast(purpose === 'recovery'
         ? 'لینک بازیابی کار نکرد؛ دوباره درخواست بده'
         : 'ورود کامل نشد؛ دوباره تلاش کن');
@@ -633,44 +685,44 @@
     return typeof u === 'string' &&
       /^https:\/\/t\.me\/[A-Za-z0-9_+][A-Za-z0-9_+\/-]*(\?[A-Za-z0-9_=&%+.\-]*)?$/.test(u);
   }
-  function signInTelegram(mode) {
-    mode = mode || (isLogged() ? 'link' : 'login');
-    var startUid = (getSess() || {}).uid || '';
-    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
-    var start = mode === 'link'
-      ? token().then(function (at) { return botApi('/auth/link/start', {mode: 'link'}, at); })
-      : botApi('/auth/link/start', {mode: 'login'});
-    return start.then(function (r) {
-      if (!r || typeof r !== 'object' || Array.isArray(r) || !r.code ||
-          !isTgDeepLink(r.deep_link)) {
-        tgStatus('اتصال به ربات تلگرام کامل نشد؛ دوباره تلاش کن.');
-        return false;
-      }
-      var fp = String(r.fingerprint || '').slice(0, 64);
-      tgStatus('تلگرام باز شد 🌼 توی ربات «تأیید» رو بزن.<br>کد تطبیق: <b dir="ltr">' +
-        escHtml(fp) + '</b> — باید با کدی که ربات نشون می‌ده یکی باشه.');
-      if (K) K.toast('کد تطبیق تلگرام: ' + fp);
-      openExternal(r.deep_link);
-      /* expires_in is Worker-supplied: NaN made the deadline check
-         never fire (poll forever), a huge value polled for days */
-      var expIn = +r.expires_in;
-      if (!isFinite(expIn) || expIn <= 0) expIn = 300;
-      var deadline = Date.now() + Math.min(expIn, 3600) * 1000;
+  var tgTick = null;
+  function setTgPending(p) {
+    try {
+      if (p) localStorage.setItem(TKEY, JSON.stringify(p));
+      else localStorage.removeItem(TKEY);
+    } catch (e) {}
+  }
+  /* Android may kill the app while the user is inside Telegram; the code is
+     still valid, so the next launch keeps waiting for the confirmation. */
+  function resumeTelegram() {
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem(TKEY) || 'null'); } catch (e) {}
+    if (!p || typeof p !== 'object') return;
+    var fits = p.mode === 'link'
+      ? isLogged() && uid() === p.uid
+      : p.mode === 'login' && !isLogged();
+    if (typeof p.code !== 'string' || !(p.deadline > Date.now()) || !fits) {
+      setTgPending(null); return;
+    }
+    tgStatus('منتظر تأیید توی ربات تلگرام…');
+    pollTelegram(p.code, p.mode, p.uid || '', p.deadline);
+  }
+  function pollTelegram(code, mode, startUid, deadline) {
       var gen = ++tgGen, settled = false, inFlight = false;
       clearInterval(tgPoll);
       return new Promise(function (resolve) {
         function done(v) {
           if (settled || gen !== tgGen) return;
-          settled = true; clearInterval(tgPoll); resolve(v);
+          settled = true; clearInterval(tgPoll); setTgPending(null); tgTick = null; resolve(v);
         }
-        tgPoll = setInterval(function () {
+        tgTick = function () {
           if (settled || gen !== tgGen || inFlight) return;
           if (Date.now() > deadline) {
             tgStatus('کد تلگرام منقضی شد؛ دوباره تلاش کن.');
             done(false); return;
           }
           inFlight = true;
-          botApi('/auth/link/poll', {code: r.code}).then(function (p) {
+          botApi('/auth/link/poll', {code: code}).then(function (p) {
             inFlight = false;
             if (!p || typeof p !== 'object') return; /* empty body: keep polling */
             if (settled || gen !== tgGen) return;
@@ -715,8 +767,35 @@
                deadline message) stalls forever */
             inFlight = false;
           });
-        }, 2500);
+        };
+        tgPoll = setInterval(tgTick, 2500);
       });
+  }
+  function signInTelegram(mode) {
+    mode = mode || (isLogged() ? 'link' : 'login');
+    var startUid = (getSess() || {}).uid || '';
+    if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    var start = mode === 'link'
+      ? token().then(function (at) { return botApi('/auth/link/start', {mode: 'link'}, at); })
+      : botApi('/auth/link/start', {mode: 'login'});
+    return start.then(function (r) {
+      if (!r || typeof r !== 'object' || Array.isArray(r) || !r.code ||
+          !isTgDeepLink(r.deep_link)) {
+        tgStatus('اتصال به ربات تلگرام کامل نشد؛ دوباره تلاش کن.');
+        return false;
+      }
+      var fp = String(r.fingerprint || '').slice(0, 64);
+      tgStatus('تلگرام باز شد 🌼 توی ربات «تأیید» رو بزن.<br>کد تطبیق: <b dir="ltr">' +
+        escHtml(fp) + '</b> — باید با کدی که ربات نشون می‌ده یکی باشه.');
+      if (K) K.toast('کد تطبیق تلگرام: ' + fp);
+      openExternal(r.deep_link);
+      /* expires_in is Worker-supplied: NaN made the deadline check
+         never fire (poll forever), a huge value polled for days */
+      var expIn = +r.expires_in;
+      if (!isFinite(expIn) || expIn <= 0) expIn = 300;
+      var deadline = Date.now() + Math.min(expIn, 3600) * 1000;
+      setTgPending({code: r.code, mode: mode, uid: startUid, deadline: deadline});
+      return pollTelegram(r.code, mode, startUid, deadline);
     }).catch(function (e) {
       tgStatus(e && e.status === 503
         ? 'ورود با تلگرام هنوز روی سرور فعال نشده.'
@@ -1410,9 +1489,12 @@
     if (/Password should be|at least|weak/i.test(m)) return 'رمز عبور باید حداقل ۸ حرف باشد';
     if (/same.*password|different from the old/i.test(m)) return 'رمز تازه باید با رمز قبلی فرق داشته باشه';
     if (/valid email|unable to validate/i.test(m)) return 'ایمیل معتبر نیست';
-    if (/rate limit|Too many/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
+    if (/rate limit|Too many|only request this after|security purposes/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
+    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل یا تلگرام امتحان کن';
+    if (/expired|invalid.*(token|link)/i.test(m)) return 'نشست یا لینک منقضی شده؛ دوباره تلاش کن';
+    if (/email.*invalid|invalid.*email/i.test(m)) return 'ایمیل معتبر نیست';
     if (/Database error|saving error/i.test(m)) return 'خطای سرور؛ کمی بعد دوباره تلاش کن';
-    return m || 'خطای نامشخص';
+    return /[\u0600-\u06FF]/.test(m) ? m : 'مشکلی پیش اومد؛ دوباره تلاش کن';
   }
   function busy(btn, on, label) {
     if (!btn) return;
@@ -1452,6 +1534,9 @@
       try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
       if (N && N.saveBackup) { try { N.saveBackup(''); } catch (e) {} }
       try { localStorage.setItem(YKEY, JSON.stringify({owner: sess0.uid})); } catch (e) {}
+      authBusy(true);
+      try { sessionStorage.setItem('kiara.botsync.toast', 'خوش برگشتی!'); } catch (e) {}
+      try { history.replaceState(null, '', '#home'); } catch (e) {}
       location.reload();
       return;
     }
@@ -1461,19 +1546,31 @@
     }
     sessionStorage.removeItem(AKEY);
     var s = getSess();
+    var finished = false, slowT = 0;
     var done = function () {
+      if (finished) return;
+      finished = true;
+      clearTimeout(slowT);
+      authBusy(false);
+      /* signed out / switched while syncing: nothing to announce */
+      if (s && uid() !== s.uid) return;
       if (K) { K.go('home', false); K.toast(kind === 'up' ? 'حسابت ساخته شد؛ خوش اومدی!' : 'خوش برگشتی!'); }
       paintAccount();
       pushTheme();
     };
     if (!s) { done(); return; }
+    authBusy(true);
+    /* a slow cloud must not hold the user on the login screen; the pull
+       keeps running and merges when it lands */
+    slowT = setTimeout(done, 5000);
     if (s.name && window.KL) {
       /* The name just entered/confirmed for this account wins over a
          stale guest display name; Telegram (no name) keeps the guest one. */
       try { KL.adoptName && KL.adoptName(s.name, true); } catch (e) {}
     }
-    Sync.pull(true).then(function (adopted) {
-      if (adopted) return; // reload happens inside pull
+    /* pull resolves true after a first upload (every new account): it never
+       reloads, so always carry on to the home screen */
+    Sync.pull(true).then(function () {
       return pullProfileRow(s.uid).then(function (row) {
         if (row && window.KL && KL.adoptProfile) {
           try { KL.adoptProfile(row); } catch (e) {}
@@ -1513,6 +1610,7 @@
         e.preventDefault();
         if (b.disabled) return;
         busy(b, true);
+        setTimeout(function () { busy(b, false); }, 4000);
         Promise.resolve(signInTelegram('login'))
           .then(function () { busy(b, false); })
           .catch(function () { busy(b, false); });
@@ -1844,7 +1942,7 @@
       b.style.visibility = show ? 'visible' : 'hidden';
       b.onclick = function (ev) {
         ev.preventDefault();
-        if (scr === 'forgot') K.go('login', false);
+        if (scr === 'forgot' || scr === 'signup') K.go('login', false);
         else if (scr === 'reset') { if (!recoveryPending()) K.go('settings', false); }
         else if (canLeave()) K.go('home', false);
       };
@@ -1873,6 +1971,11 @@
 
     KL.homeScr = function () { return recoveryPending() ? 'reset' : canLeave() ? 'home' : 'login'; };
     KL.canLeave = canLeave;
+    KL.authBack = authBack;
+    resumeTelegram();
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && tgTick) tgTick();
+    });
 
     var prevBefore = KL.beforeGo, prevAfter = KL.afterGo, prevResume = KL.onResume;
     var FREE = ['login', 'signup', 'forgot', 'help'];

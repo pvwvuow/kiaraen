@@ -93,7 +93,7 @@
       '<section class="kh-row" id="kh-review"><span class="tile soft">' + IC.phones + '</span>' +
         '<div class="meta"><b>مرور و اشتباهات</b><span id="kh-review-s"></span>' +
         '<div class="kh-bar"><i id="kh-review-bar"></i></div></div>' +
-        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>'';
+        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>';
     scr.appendChild(el);
     function on(id, fn) { var n = document.getElementById(id); if (n) n.addEventListener('click', fn); }
     on('kh-bell', function () { go('remind'); });
