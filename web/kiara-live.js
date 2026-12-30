@@ -1326,6 +1326,14 @@
       finishPlacement(); refreshSoon(); qlog = []; dirty(); return;
     }
     lastPlacement = false;
+    /* Adivery interstitial at the result break only; native side caps
+       frequency (not first minute, max once per 3 minutes). */
+    setTimeout(function () {
+      try {
+        if (window.KiaraNative && KiaraNative.maybeShowInterstitialAd)
+          KiaraNative.maybeShowInterstitialAd();
+      } catch (e) {}
+    }, 1500);
     var hs = $$('#q-hearts img'), dim = $$('#q-hearts img.dim');
     var completed = hs.length ? dim.length < hs.length : true;
     var kind0 = qkind;
