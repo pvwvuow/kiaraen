@@ -1534,19 +1534,36 @@
   }
   /* called by the quiz-override patch inside startQuiz: builds the whole
      mistakes-only quiz (targets = mistakes, distractors = level bank) */
-  KL.quizOverride = function () {
-    if (!mquiz) return null;
-    mquiz = false;
-    var targets = mistakeList().slice(0, TEST_Q).map(function (x) { return [x[0], x[2]]; })
-      .filter(function (t2) { return t2[1]; });
-    if (!targets.length) { qkind = 'quiz'; return null; }
-    mTargets = targets.map(function (t2) { return t2[0]; });
+  /* smart quick test (Mohammad 2026-12-30): prioritise hard words —
+     previously wrong (history + active mistakes), marked, low ease/box,
+     and due/upcoming review — with a little jitter so repeats vary.
+     The question card already notes «این لغت رو قبلاً N بار اشتباه
+     کرده بودی» from the same history. */
+  function smartQuickTargets() {
+    var t = today();
+    return Object.keys(ST.w).map(function (en) {
+      var w = ST.w[en];
+      var faText = (IX[en] && IX[en].e[2]) || w.f || '';
+      if (!faText) return null;
+      var score = Math.random() * 2;
+      score += ((ST.h && ST.h[en]) || 0) * 3;
+      if (ST.m[en]) score += 5 + ST.m[en].n * 2;
+      if (Object.prototype.hasOwnProperty.call(ST.bm, en)) score += 4;
+      if (w.d <= t) score += 5; else if (w.d === t + 1) score += 3;
+      else if (w.d === t + 2) score += 1;
+      score += Math.max(0, 2.5 - (w.e || 2.5)) * 4;
+      score += Math.max(0, 3 - (w.b || 0));
+      score += (w.lp || 0) * 2;
+      return {en: en, fa: faText, score: score};
+    }).filter(Boolean).sort(function (a, b) { return b.score - a.score; });
+  }
+  function buildQuestions(targets) {
     var seenM = {};
     targets.forEach(function (t2) { seenM[t2[1]] = 1; });
     var extra = [], pos = currentPos();
     for (var u = 1; u <= 30 && extra.length < 24; u++) {
       unitEntries(pos.book, u).forEach(function (e) {
-        if (extra.length < 24 && !ST.m[e.lemma] && !seenM[e.fa]) {
+        if (extra.length < 24 && !seenM[e.fa]) {
           seenM[e.fa] = 1; extra.push([e.lemma, e.fa]);
         }
       });
@@ -1561,7 +1578,28 @@
       var opts = [[t2[1], 1]];
       wrong.forEach(function (x) { opts.push([x, 0]); });
       return {w: t2[0], opts: opts};
-    });
+    }).filter(function (q) { return q.opts.length >= 4; });
+  }
+  KL.quizOverride = function (words, title) {
+    if (!mquiz) {
+      if (words || placement || qkind !== 'quiz' ||
+          (title && title !== 'آزمون سریع')) return null;
+      var seenFa = {}, smart = [];
+      smartQuickTargets().forEach(function (x) {
+        if (smart.length < TEST_Q && !seenFa[x.fa]) {
+          seenFa[x.fa] = 1; smart.push([x.en, x.fa]);
+        }
+      });
+      if (smart.length < 4) return null;
+      var qs = buildQuestions(smart);
+      return qs.length >= 4 ? qs : null;
+    }
+    mquiz = false;
+    var targets = mistakeList().slice(0, TEST_Q).map(function (x) { return [x[0], x[2]]; })
+      .filter(function (t2) { return t2[1]; });
+    if (!targets.length) { qkind = 'quiz'; return null; }
+    mTargets = targets.map(function (t2) { return t2[0]; });
+    return buildQuestions(targets);
   };
   var placementLv = {};
   function startPlacement() {
