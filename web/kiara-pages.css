@@ -1126,5 +1126,6 @@ html.kdark .kp-search:focus-within{border-color:var(--kp-vivid);
 /* Adivery in-page banner slots (Mohammad 2026-12-30): collapsed until
    native reports a loaded ad, then exactly one 50px slot is reserved
    and the native banner overlays it (kiara-ads.js reports the rect). */
-.kiara-adslot{display:none;height:50px;margin:10px 0;border-radius:14px;overflow:hidden}
+.kiara-adslot{display:none;width:320px;max-width:calc(100% - 32px);height:50px;margin:12px auto;border-radius:14px;overflow:hidden}
+.kiara-adslot[data-adslot="learn"]{margin-top:20px}
 body.kiara-ad-loaded .kiara-adslot{display:block}

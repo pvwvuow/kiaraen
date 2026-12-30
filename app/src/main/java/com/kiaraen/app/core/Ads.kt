@@ -72,7 +72,7 @@ object Ads {
             // touches pass through everywhere except on the banner itself
             isClickable = false
             isFocusable = false
-            addView(banner, FrameLayout.LayoutParams(0, 0))
+            addView(banner, FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt()))
         }
         runCatching { banner.loadAd() }
             .onFailure { Log.w("KiaraAds", "banner load failed", it) }
@@ -97,14 +97,14 @@ object Ads {
             banner.visibility = View.GONE
             return
         }
-        val lp = FrameLayout.LayoutParams(
-            (r[2] * density).toInt(),
-            (r[3] * density).toInt(),
-        ).apply {
-            leftMargin = (r[0] * density).toInt()
-            topMargin = (r[1] * density).toInt()
-        }
-        banner.layoutParams = lp
+        // BannerSize.BANNER is exactly 320x50dp. Never stretch the view
+        // to the (wider) slot: the ad content anchors to the start edge
+        // and looks off-centre (Mohammad phone feedback 2026-12-30).
+        // Centre the fixed-size banner in the slot and move it with
+        // translation (no relayout) so scroll tracking stays in sync.
+        val bw = minOf(r[2], 320f)
+        banner.translationX = (r[0] + (r[2] - bw) / 2f) * density
+        banner.translationY = (r[1] + (r[3] - 50f) / 2f) * density
         banner.visibility = View.VISIBLE
     }
 

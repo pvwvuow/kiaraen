@@ -19,8 +19,8 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
       for (var i = 0; i < slots.length; i++) {
         var r = slots[i].getBoundingClientRect();
         /* fully inside the viewport and clear of the bottom nav */
-        if (r.height > 0 && r.width > 0 && r.top >= 0 &&
-            r.bottom <= window.innerHeight - 64 && r.left >= 0 &&
+        if (r.height > 0 && r.width > 0 && r.top >= 8 &&
+            r.bottom <= window.innerHeight - 76 && r.left >= 0 &&
             r.right <= window.innerWidth) { pick = r; break; }
       }
     }
@@ -44,9 +44,9 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
   window.KiaraAdLoaded = function () {
     document.body.classList.add('kiara-ad-loaded');
     last = '';
-    queue();
+    requestAnimationFrame(function(){requestAnimationFrame(report);});
   };
-  document.addEventListener('scroll', queue, true);
+  document.addEventListener('scroll', report, true);
   window.addEventListener('resize', queue);
   if (window.MutationObserver) {
     new MutationObserver(queue).observe(document.body,
