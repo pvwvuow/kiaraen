@@ -1955,8 +1955,9 @@
   function share() {
     /* same text+link as the Compose settings share; in the web build
        actually share/copy it — never claim a copy that did not happen */
-    var msg = 'کیارا — یادگیری انگلیسی با روش تکرار فاصله‌دار:\n' +
-      'https://github.com/pvwvuow/kiaraen/releases';
+    var url = 'https://myket.ir/app/com.kiaraen.app';
+    try { if (N && N.storeUrl) url = N.storeUrl(); } catch (e) {}
+    var msg = 'کیارا — یادگیری انگلیسی با روش تکرار فاصله‌دار:\n' + url;
     if (N && N.share) { try { N.share(msg); return; } catch (e) {} }
     if (navigator.share) {
       navigator.share({text: msg}).catch(function () {});
@@ -1965,16 +1966,14 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg).then(function () {
         K.toast('متن معرفی kiara کپی شد');
-      }, function () { K.toast('کپی نشد؛ لینک: github.com/pvwvuow/kiaraen/releases'); });
+      }, function () { K.toast('کپی نشد؛ لینک: ' + url); });
       return;
     }
-    K.toast('لینک kiara: github.com/pvwvuow/kiaraen/releases');
+    K.toast('لینک kiara: ' + url);
   }
   function rate() {
     if (N && N.rate) { try { N.rate(); return; } catch (e) {} }
-    /* same destination as the Compose settings rate row */
-    try { window.open('https://github.com/pvwvuow/kiaraen', '_blank'); }
-    catch (e) { K.toast('ممنون از حمایتت!'); }
+    K.toast('ممنون از حمایتت!');
   }
 
   /* ── taps: actions the prototype only faked ── */

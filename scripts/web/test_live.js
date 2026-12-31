@@ -312,10 +312,11 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'share does not claim a copy that never happened');
   eq(live.includes('navigator.clipboard.writeText'), true,
     'web share really copies via clipboard');
-  eq(live.includes('https://github.com/pvwvuow/kiaraen/releases'), true,
-    'share text carries the real releases link (same as Compose)');
-  eq(live.includes("window.open('https://github.com/pvwvuow/kiaraen'"), true,
-    'web rate opens the real repo (same as Compose)');
+  eq(read('docs/privacy.html'), read('web/privacy.html'),
+    'published privacy page matches the in-repo one');
+  eq(live.includes('N.storeUrl()'), true,
+    'share text carries the market page (same as Compose)');
+  eq(live.includes('N.rate()'), true, 'rate opens the market page natively');
   eq(live.includes('یادآور فقط در اپ اندروید کار می‌کند'), true,
     'reminder test is honest without the native bridge');
 }
@@ -1459,11 +1460,13 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const pagesU = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'kiara-pages.js'), 'utf8');
   eq(pagesU.includes('data-update-check') && pagesU.includes('بررسی آپدیت'), true,
     'settings has the check-update option');
-  eq(pagesU.includes('KiaraNative.checkUpdate') &&
-     pagesU.includes('KiaraNative.downloadAndInstallUpdate'), true,
-    'update check/download go through the native bridge');
-  eq(pagesU.includes('api.github.com/repos/pvwvuow/kiaraen/releases'), true,
-    'browser fallback checks the same GitHub releases');
+  eq(pagesU.includes('KiaraNative.openStore'), true,
+    'update button opens the market page');
+  const liveU = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'kiara-live.js'), 'utf8');
+  const manifestU = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  eq(/github\.com/.test(pagesU + liveU), false, 'no GitHub links in the app');
+  eq(manifestU.includes('REQUEST_INSTALL_PACKAGES'), false,
+    'store build cannot install packages');
   const gradle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'build.gradle.kts'), 'utf8');
   const gv = (gradle.match(/versionName = "([^"]+)"/) || [])[1];
   const fv = (pagesU.match(/FALLBACK_VERSION = '([^']+)'/) || [])[1];
@@ -1514,8 +1517,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
      shell.includes('.k-loadbar'), true, 'global button spinner + load bar styles exist');
   eq(read('web/kiara-auth.js').includes("classList.toggle('k-busy'"), true,
     'auth busy() shows spinner (login/signup/forgot/reset/google/telegram)');
-  eq(read('web/kiara-pages.js').includes("classList.toggle('k-busy'"), true,
-    'update/delete actions show spinner');
+  eq(read('web/kiara-pages.js').includes("classList.add('k-busy')"), true,
+    'delete action shows spinner');
   eq(read('web/kiara-live.js').includes('KL.busy') &&
      read('web/kiara-live.js').includes('k-loadbar'), true,
     'primary buttons get loading pulse + load bar');
@@ -1606,7 +1609,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '46', 'gradle versionCode 46');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '47', 'gradle versionCode 47');
   eq(auth.includes('KiaraNative.appVersionCode() : 34'), true,
     'diag fallback versionCode is current');
 }
