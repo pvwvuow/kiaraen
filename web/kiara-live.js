@@ -1358,6 +1358,7 @@
       if (h >= 22 || h < 4) ST.night++;
       day().q++;
     }
+    if (quizFromLesson) sess.tested = true;
     var fresh = 0, need = Math.ceil(7 * total / 10), kind = qkind;
     lastKind = kind; qkind = 'quiz';
     lastFromLesson = quizFromLesson; quizFromLesson = false;
@@ -2128,8 +2129,64 @@
     return !!((idx && idx.children && idx.children.length) ||
       (desc && (desc.textContent || '').trim()));
   }
+  /* ── «are you sure?» before abandoning a lesson or a test ── */
+  var leaveOk = false;
+  var LEAVE_FREE = ['quiz', 'login', 'signup', 'forgot', 'reset'];
+  function leaveRisk(from, to) {
+    if (from === 'learn') {
+      if (LEAVE_FREE.indexOf(to) >= 0 || sess.tested) return '';
+      if (!Object.keys(sess.graded || {}).length) return '';
+      var u = sess.unit && ST.u[sess.unit.lesson];
+      if (u && u.p === 1) return '';
+      return 'اگه الان خارج بشی، لغت‌هایی که تمرین کردی به «یادگرفته‌ها» اضافه نمی‌شن. ' +
+        'باید درس رو تموم کنی و آزمونش رو بدی.';
+    }
+    if (from === 'quiz' && to !== 'quiz' && LEAVE_FREE.indexOf(to) < 0) {
+      var done = $('#q-done');
+      if (done && done.classList.contains('on')) return '';
+      if (!qlog.length && !quizFromLesson) return '';
+      return 'اگه الان خارج بشی، نتیجه این آزمون ثبت نمی‌شه و باید دوباره آزمون بدی.';
+    }
+    return '';
+  }
+  function askLeave(msg, onLeave, onStay) {
+    if (window.__kiaraCloseLeave) return; /* already asking */
+    var box = document.createElement('div');
+    box.className = 'kp-crop kp-leave';
+    box.innerHTML = '<div class="kp-crop-in" role="alertdialog" aria-modal="true">' +
+      '<h2>مطمئنی می‌خوای خارج بشی؟</h2><p></p><div class="kp-crop-btns">' +
+      '<button class="kp-btn" data-stay>ادامه می‌دم</button>' +
+      '<button class="kp-btn alt" data-leave>بله، خارج می‌شم</button></div></div>';
+    box.querySelector('p').textContent = msg;
+    document.body.appendChild(box);
+    function close(leave) {
+      if (!box.parentNode) return false;
+      box.parentNode.removeChild(box);
+      window.__kiaraCloseLeave = null;
+      if (leave) onLeave(); else if (onStay) onStay();
+      return true;
+    }
+    window.__kiaraCloseLeave = function () { return close(false); }; /* Android back = stay */
+    box.querySelector('[data-stay]').addEventListener('click', function () { close(false); });
+    box.querySelector('[data-leave]').addEventListener('click', function () { close(true); });
+  }
   KL.beforeGo = function (scr, push) {
     var cur = $('.scr.on'), from = cur ? cur.id.replace('scr-', '') : '';
+    var risk = !leaveOk && from !== scr ? leaveRisk(from, scr) : '';
+    if (risk) {
+      /* a hash edit already moved the URL off this screen */
+      if (push === 'hash') try { history.replaceState(null, '', '#' + from); } catch (e) {}
+      askLeave(risk, function () {
+        leaveOk = true;
+        try { K.go(scr, push === 'hash' ? true : push); } finally { leaveOk = false; }
+      }, function () {
+        /* back() already popped its target */
+        if (push === false && K.stack) K.stack.push(scr);
+      });
+      return false;
+    }
+    /* a screen forced on us (signed out) must not leave the question up */
+    if (from !== scr && window.__kiaraCloseLeave && !leaveOk) window.__kiaraCloseLeave();
     /* bottom-nav / plain go('words') always lands on the book list,
        never back inside a stale جلد/یونیت drill-down (back, push===false,
        keeps the drill-down place) */
@@ -2447,7 +2504,17 @@
            21, due in 3 weeks) come due tomorrow again on the other. The
            newer last-review wins interval/ease/due; on a same-day tie the
            earlier due («again») wins, never the rosier one. */
-        if ((v.lr || 0) > (cur.lr || 0)) {
+        /* a word merely read (b:0, never lapsed) can carry a newer lr than
+           the other side's passed test: reading is not a review and must
+           not take «learned» away */
+        var curRead = !(cur.b >= 1) && !(cur.lp > 0);
+        var vRead = !(v.b >= 1) && !(v.lp > 0);
+        if (vRead && cur.b >= 1) {
+          /* keep ours */
+        } else if (curRead && v.b >= 1) {
+          cur.lr = v.lr; cur.iv = v.iv; cur.e = v.e; if (v.d) cur.d = v.d;
+          cur.b = v.b; cur.rp = v.rp;
+        } else if ((v.lr || 0) > (cur.lr || 0)) {
           cur.lr = v.lr; cur.iv = v.iv; cur.e = v.e;
           if (v.d) cur.d = v.d;
           /* newest review owns b/rp too: a lapse (b=0,rp=0) must

@@ -1630,7 +1630,7 @@
   /* ── in-app update (GitHub Releases) ──
      Native bridge does check/download/install (WebView cannot install);
      in a plain browser preview we still check honestly and link out. */
-  var FALLBACK_VERSION = '0.10.30';
+  var FALLBACK_VERSION = '0.10.31';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
@@ -1876,7 +1876,8 @@
         '<h2 class="kp-sheet-t">حریم خصوصی کیارا</h2>' +
         '<div class="kp-sheet-scroll">' +
         '<p><b>چه داده‌ای داریم؟</b> ایمیل و نام نمایشی حساب (با ورود گوگل: نام، ایمیل و عکس پروفایل)، پیشرفت یادگیری، شماره موبایل اختیاری پروفایل (اگر خودت وارد کنی؛ برای ورود یا پیامک استفاده نمی‌شود)، و فقط اگر خودت وصل کنی شناسه و نام کاربری تلگرام. بدون حساب، پیشرفت فقط روی گوشی خودت می‌ماند.</p>' +
-        '<p><b>کجا نگه داشته می‌شود؟</b> حساب و پیشرفت ابری روی Supabase، ربات تلگرام و داده‌اش روی Cloudflare. داده‌ات را نمی‌فروشیم و تبلیغ و ردیاب تبلیغاتی نداریم.</p>' +
+        '<p><b>کجا نگه داشته می‌شود؟</b> حساب و پیشرفت ابری روی Supabase، ربات تلگرام و داده‌اش روی Cloudflare. داده‌ات را نمی‌فروشیم.</p>' +
+        '<p><b>تبلیغات:</b> تبلیغ‌های داخل اپ از سرویس ادیوری (Adivery) میان. این سرویس برای نمایش تبلیغ ممکنه اطلاعات دستگاه مثل شناسه‌ی تبلیغاتی و مدل گوشی رو بخونه. ایمیل و پیشرفتت به اون داده نمی‌شه.</p>' +
         '<p><b>حذف:</b> «حذف حساب کاربری» در همین صفحه حساب، پیشرفت ابری و اتصال تلگرام را برای همیشه پاک می‌کند. داده ربات جداست و از داخل ربات با «حذف همه دیتای من» پاک می‌شود.</p>' +
         '<p>متن کامل: <b dir="ltr">privacy.html</b> کنار همین اپ منتشر می‌شود؛ سوال داشتی از ربات <b dir="ltr">@kiaraENbot</b> پیام بده.</p>' +
         '</div><button class="kp-btn" data-close>فهمیدم</button>';
@@ -1947,7 +1948,8 @@
               esc(val) + '</span>' + CHEV;
             else ctrl = CHEV;
             var nested = !!($('.mtoggle', r) || $('.mseg', r));
-            return '<div class="kp-row" data-row="' + idx + '"' +
+            return '<div class="kp-row' + (r.classList.contains('k-busy') ? ' k-busy' : '') +
+              '" data-row="' + idx + '"' +
               (nested ? '' : ' role="button" tabindex="0"') + '>' +
               '<span class="ic">' + clay(setIcon(label)) + '</span>' +
               '<span class="meta"><b>' + esc(label) + '</b>' +
@@ -1984,7 +1986,8 @@
          overlay keeps showing «ورود/ثبت‌نام» to a signed-in user */
       var sig = all.map(function (r) {
         return [txt($('.mtxt b', r)), txt($('.mtxt span', r)),
-          txt($('.val', r)), r.style.display].join('|');
+          txt($('.val', r)), r.style.display,
+          r.classList.contains('k-busy')].join('|');
       }).join('~');
       if (sig !== setSig || $$('[data-row]', el).length !==
           all.filter(function (r) {

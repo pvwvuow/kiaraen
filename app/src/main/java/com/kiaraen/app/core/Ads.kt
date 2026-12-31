@@ -3,6 +3,8 @@ package com.kiaraen.app.core
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -49,6 +51,13 @@ object Ads {
      */
     fun bannerOverlay(activity: Activity, onLoaded: () -> Unit): View {
         val density = activity.resources.displayMetrics.density
+        // A recreated activity gets a new view: state of the old one must
+        // not leak into it (a stale "shown" flag kept it GONE for good).
+        retryHandler.removeCallbacksAndMessages(null)
+        bannerLoaded = false
+        bannerShown = false
+        slotRect = null
+        retryCount = 0
         val banner = AdiveryBannerAdView(activity).apply {
             visibility = View.GONE
             setPlacementId(BANNER_PLACEMENT)
@@ -57,13 +66,17 @@ object Ads {
                 override fun onAdLoaded() {
                     activity.runOnUiThread {
                         bannerLoaded = true
+                        retryCount = 0
+                        retryHandler.removeCallbacksAndMessages(null)
                         onLoaded()
                         applyBannerRect(density)
                     }
                 }
                 override fun onError(reason: String) {
-                    // Docs: onError is log-only, never drive app logic from it.
                     Log.w("KiaraAds", "banner error: $reason")
+                    // No fill / offline at launch used to mean no banner until
+                    // restart: ask again, backing off from 15s up to 2 min.
+                    if (!bannerLoaded) scheduleRetry()
                 }
             })
         }
@@ -74,10 +87,36 @@ object Ads {
             isFocusable = false
             addView(banner, FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt()))
         }
-        runCatching { banner.loadAd() }
-            .onFailure { Log.w("KiaraAds", "banner load failed", it) }
+        loadBanner()
         return overlay
     }
+
+    private fun loadBanner() {
+        val banner = bannerView ?: return
+        lastLoadMs = System.currentTimeMillis()
+        runCatching { banner.loadAd() }
+            .onFailure { Log.w("KiaraAds", "banner load failed", it) }
+    }
+
+    private fun scheduleRetry() {
+        val delay = minOf(15_000L shl minOf(retryCount, 3), 120_000L)
+        retryCount++
+        retryHandler.removeCallbacksAndMessages(null)
+        retryHandler.postDelayed({ if (!bannerLoaded) loadBanner() }, delay)
+    }
+
+    /** UI thread. [announce] tells a freshly loaded page the banner is ready. */
+    fun refreshBanner(announce: () -> Unit) {
+        if (bannerLoaded) {
+            announce()
+        } else if (System.currentTimeMillis() - lastLoadMs > 30_000L) {
+            loadBanner()
+        }
+    }
+
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private var retryCount = 0
+    private var lastLoadMs = 0L
 
     @Volatile private var bannerLoaded = false
     private var bannerView: AdiveryBannerAdView? = null
@@ -115,8 +154,9 @@ object Ads {
         // and looks off-centre (Mohammad phone feedback 2026-12-30).
         // Centre the fixed-size banner in the slot and move it with
         // translation (no relayout) so scroll tracking stays in sync.
-        val bw = minOf(r[2], 320f)
-        banner.translationX = (r[0] + (r[2] - bw) / 2f) * density
+        // The view is always 320dp wide, also when the scaled page makes the
+        // slot narrower: centre on the slot's middle, never off the left edge.
+        banner.translationX = maxOf(0f, r[0] + (r[2] - 320f) / 2f) * density
         banner.translationY = (r[1] + (r[3] - 50f) / 2f) * density
         if (!bannerShown) {
             bannerShown = true

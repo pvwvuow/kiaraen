@@ -1134,4 +1134,6 @@ body.kiara-ad-loaded .kiara-adslot{display:block}
 .kp-wrongnote{margin-top:10px;font-size:12.5px;font-weight:800;color:#B3261E;background:rgba(179,38,30,.08);border-radius:999px;padding:5px 12px;display:inline-block}
 .kp-book{position:relative}
 .kp-unit-badge{position:absolute;top:6px;inset-inline-end:6px;font-size:11px;font-weight:900;color:#fff;background:#D92D20;border-radius:999px;padding:2px 8px;line-height:1.5}
-#cl-grid .clcard{content-visibility:auto}
+.kp-leave .kp-crop-in h2{margin:0 0 10px}
+.kp-leave .kp-crop-in p{margin:0 0 18px;opacity:.85;font-size:14px}
+.kp-leave .kp-btn{min-width:0;font-size:14px}

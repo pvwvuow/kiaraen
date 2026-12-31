@@ -111,7 +111,8 @@ def main() -> int:
             '<script src="kiara-live.js"></script>\n'
             '<script src="kiara-home.js"></script>\n'
             '<script src="kiara-pages.js"></script>\n'
-            '<script src="kiara-duel.js"></script>\n')
+            '<script src="kiara-duel.js"></script>\n'
+            '<script src="kiara-ads.js"></script>\n')
     end = html.rfind("</body>")
     html = html[:end] + tail + html[end:] if end >= 0 else html + tail
     (dest / "index.html").write_text(html, encoding="utf-8")
