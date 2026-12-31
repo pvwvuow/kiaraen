@@ -16,7 +16,7 @@
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
       YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
-      PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', RKEY = 'kiara.recovery.v1';
+      PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
   var APP_VERSION = '0.10.30';
@@ -256,7 +256,7 @@
      the cloud state. Without a cover the form stayed tappable, Back could
      leave the app, and a late jump to home yanked the user mid-action. */
   var authBusyT = 0;
-  function authBusy(on) {
+  function authBusy(on, text) {
     clearTimeout(authBusyT);
     if (typeof document === 'undefined' || !document.body) return;
     var el = document.getElementById('k-authbusy');
@@ -266,7 +266,7 @@
       el.id = 'k-authbusy';
       el.setAttribute('role', 'status');
       el.setAttribute('dir', 'rtl');
-      el.textContent = 'در حال ورود…';
+      el.textContent = text || 'در حال ورود…';
       el.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;display:flex;' +
         'align-items:center;justify-content:center;background:rgba(22,20,17,.72);color:#fff;' +
         'font:800 18px Estedad,sans-serif';
@@ -459,6 +459,7 @@
         try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
       });
       try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
+      try { localStorage.removeItem(STASH + startUid); } catch (e) {}
       // The native backup mirror must go too, or the reload after deletion
       // resurrects the deleted account's progress as guest progress.
       if (N && N.saveBackup) { try { N.saveBackup(''); } catch (e) {} }
@@ -566,7 +567,8 @@
      in Supabase Auth settings; without it the server answers
      manual_linking_disabled and we surface that honestly. */
   function linkGoogle() {
-    if (!AUTH_OK || !isLogged()) return Promise.resolve(false);
+    if (!AUTH_OK || !isLogged() || rowIsBusy('s-google')) return Promise.resolve(false);
+    rowBusy('s-google', 'k-g-s', 'در حال اتصال به گوگل…');
     var verifier = startPkce('link-google', 10);
     return token().then(function (at) {
       /* skip_http_redirect=true is REQUIRED: without it the server
@@ -582,8 +584,11 @@
     }).then(function (r) {
       if (!r || !/^https:/.test(r.url || '')) throw new Error('no url');
       openExternal(r.url);
+      if (K) K.toast('صفحه‌ی گوگل توی مرورگر باز می‌شه؛ جیمیلت رو انتخاب کن تا برگردی به اپ');
+      setTimeout(function () { rowDone('s-google'); }, 1500);
       return true;
     }).catch(function (e) {
+      rowDone('s-google');
       clearPkce('link-google');
       var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
       var status = (e && e.status) || 0;
@@ -596,6 +601,8 @@
           ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده'
           : status === 401 || /session|expired/i.test(String(e && e.message || ''))
             ? 'نشستت تموم شده؛ یه بار خروج و ورود کن، بعد اتصال جیمیل رو بزن'
+            : e && e.message === 'no url'
+              ? 'اتصال جیمیل نشد؛ سرور آدرس گوگل رو نداد، کمی بعد دوباره تلاش کن'
             : status
               ? 'اتصال جیمیل نشد؛ سرور خطا داد (' + status + ')، دوباره تلاش کن'
               : 'اتصال جیمیل نشد؛ اینترنت رو چک کن و دوباره تلاش کن');
@@ -665,7 +672,8 @@
           throw e;
         });
     };
-    authBusy(true);
+    var linkUid = purpose === 'link-google' ? uid() : '';
+    authBusy(true, linkUid ? 'در حال وصل کردن جیمیل…' : '');
     return trySlot(0).then(function (res) {
       var r = res.r; purpose = res.purpose || purpose;
       clearPkce(purpose);
@@ -682,15 +690,21 @@
         if (purpose === 'link-google') {
           diag('auth.google', true, 'linked');
           if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+          if (linkUid && uid() === linkUid) { // same account: nothing to reload
+            authBusy(false);
+            paintAccount();
+            return true;
+          }
         }
         afterAuth(purpose === 'signup' ? 'up' : 'in');
       }
       return true;
-    }).catch(function () {
+    }).catch(function (e) {
       authBusy(false);
       if (K) K.toast(purpose === 'recovery'
         ? 'لینک بازیابی کار نکرد؛ دوباره درخواست بده'
-        : 'ورود کامل نشد؛ دوباره تلاش کن');
+        : (purpose === 'link-google' ? 'وصل کردن جیمیل نشد؛ ' : 'ورود کامل نشد؛ ') +
+          whyFailed(e && e.status));
       if (K && purpose === 'recovery') K.go('forgot', false);
       return false;
     });
@@ -1276,7 +1290,7 @@
           }));
         }
       }
-      return Promise.all(jobs).then(function () { Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
+      return Promise.all(jobs).then(function () { Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
   }
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
      could land out of order and revert profiles (no LWW there) */
@@ -1298,6 +1312,7 @@
     var now = Date.now();
     if (!force && now - Sync.pullAt < 45000) return Promise.resolve(false);
     Sync.pullAt = now;
+    Sync.lastErr = null;
     if (Sync.tableOk === false) { warnNoTable(); return Promise.resolve(false); }
     return Sync.probe().then(function (ok) {
       if (!ok) { warnNoTable(); return false; }
@@ -1351,6 +1366,7 @@
           return false;
         })
         .catch(function (e) {
+          Sync.lastErr = {status: (e && e.status) || 0};
           diag('sync.cloud', false, 'pull', {status: (e && e.status) || 0,
             msg: String((e && e.body && (e.body.code || e.body.message)) ||
               (e && e.message) || '').slice(0, 80)});
@@ -1640,6 +1656,14 @@
     box.classList.add('on');
   }
 
+  function stashPut(owner, raw) {
+    if (!owner || !raw) return;
+    try { localStorage.setItem(STASH + owner, raw); } catch (e) {
+      /* quota: the photo is the only large field */
+      var b = JSON.parse(raw); b.photo = '';
+      localStorage.setItem(STASH + owner, JSON.stringify(b));
+    }
+  }
   function afterAuth(kind) {
     setGuest(false);
     var sess0 = getSess(), m0 = meta();
@@ -1647,12 +1671,28 @@
       // A different account on this phone must never inherit (or upload)
       // the previous account's local progress. Guest progress has no owner
       // and still merges into the first account, as intended.
+      // It is set aside (not deleted): whatever had not reached the cloud
+      // comes back when its owner signs in on this phone again.
+      if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+      var mine = null;
+      try {
+        stashPut(m0.owner, localStorage.getItem(STKEY));
+        mine = localStorage.getItem(STASH + sess0.uid);
+      } catch (e) {}
       try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
       [STKEY, BKEY, AKEY].forEach(function (k) {
         try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
       });
       try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
-      if (N && N.saveBackup) { try { N.saveBackup(''); } catch (e) {} }
+      if (mine) {
+        try {
+          localStorage.setItem(STKEY, mine);
+          localStorage.removeItem(STASH + sess0.uid);
+        } catch (e) {}
+      }
+      if (N && N.saveBackup) {
+        try { if (mine) N.saveBackup(mine); else N.saveBackup(''); } catch (e) {}
+      }
       try { localStorage.setItem(YKEY, JSON.stringify({owner: sess0.uid})); } catch (e) {}
       authBusy(true);
       try { sessionStorage.setItem('kiara.botsync.toast', 'خوش برگشتی!'); } catch (e) {}
@@ -1693,6 +1733,12 @@
     /* pull resolves true after a first upload (every new account): it never
        reloads, so always carry on to the home screen */
     Sync.pull(true).then(function () {
+      if (Sync.lastErr && K && uid() === s.uid) {
+        var why = whyFailed(Sync.lastErr.status);
+        setTimeout(function () {
+          K.toast('داده‌هات از سرور نیومد؛ ' + why + ' (تنظیمات ← حساب من)');
+        }, finished ? 0 : 2600);
+      }
       return pullProfileRow(s.uid).then(function (row) {
         if (row && window.KL && KL.adoptProfile) {
           try { KL.adoptProfile(row); } catch (e) {}
@@ -2016,6 +2062,30 @@
       });
     }
   }
+  function rowBusy(rowId, subId, text) {
+    var row = document.getElementById(rowId);
+    var sub = document.getElementById(subId);
+    if (row) row.classList.add('k-busy');
+    if (sub) sub.textContent = text;
+  }
+  function rowDone(rowId) {
+    var row = document.getElementById(rowId);
+    if (!row || !row.classList.contains('k-busy')) return;
+    row.classList.remove('k-busy');
+    paintAccount(); // puts the real subtitle back
+  }
+  function rowIsBusy(rowId) {
+    var row = document.getElementById(rowId);
+    return !!(row && row.classList.contains('k-busy'));
+  }
+  /* why a request failed, in words the user can act on */
+  function whyFailed(status) {
+    if (status === 401 || status === 403)
+      return 'نشستت معتبر نیست؛ یه بار خروج و ورود کن';
+    if (status) return 'سرور خطا داد (' + status + ')؛ کمی بعد دوباره تلاش کن';
+    return 'اینترنت رو چک کن و دوباره تلاش کن';
+  }
+  var loggingOut = false;
   function doLogout() {
     if (!K) return;
     if (isLogged()) {
@@ -2024,11 +2094,24 @@
          stranded it locally, and a different account signing in next
          wiped it in the owner-mismatch guard */
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+      if (loggingOut) return;
+      /* dirtyPush lives in memory only: after a restart it is false even
+         when the last session never reached the cloud, so also push when
+         nothing has been uploaded since the app opened */
+      var hasState = false;
+      try { hasState = !!localStorage.getItem(STKEY); } catch (e) {}
+      if (!Sync.dirtyPush && hasState && !Sync.lastOkAt && Sync.tableOk !== false)
+        Sync.dirtyPush = true;
       if (Sync.dirtyPush) {
         if (window.__kLogoutForce) { window.__kLogoutForce = false; }
         else {
         K.toast('در حال همگام‌سازی پیشرفتت…');
+        loggingOut = true;
+        var lb = document.querySelector('[data-logout]');
+        busy(lb, true);
         Sync.push().then(function (ok) {
+          loggingOut = false;
+          busy(lb, false);
           if (!ok) {
             /* never trap the user in the account: progress stays on
                this phone under its owner, and the next tap signs out */
@@ -2037,6 +2120,7 @@
             return;
           }
           Sync.dirtyPush = false;
+          Sync.lastOkAt = Sync.lastOkAt || Date.now();
           doLogout();
         });
         return;
@@ -2069,23 +2153,36 @@
     } else if (hit('#s-telegram')) {
       stop(); e.stopImmediatePropagation();
       if (!isLogged()) { if (K) K.go('login', false); }
-      else telegramLinkRow().then(function (row) {
-        if (!row) { signInTelegram('link'); return; }
+      else if (!rowIsBusy('s-telegram')) {
+        rowBusy('s-telegram', 'k-tg-s', 'در حال بررسی اتصال…');
+        telegramLinkRow().then(function (row) {
+        if (!row) {
+          /* the promise runs as long as the bot poll: free the row early */
+          var free = function () { rowDone('s-telegram'); };
+          setTimeout(free, 6000);
+          signInTelegram('link').then(free, free);
+          return;
+        }
         var now = Date.now();
         if (now - (window.__kTgUnlinkAt || 0) < 6000) {
-          window.__kTgUnlinkAt = 0; unlinkTelegram();
+          window.__kTgUnlinkAt = 0;
+          rowBusy('s-telegram', 'k-tg-s', 'در حال جدا کردن تلگرام…');
+          unlinkTelegram().then(function () { rowDone('s-telegram'); });
         } else {
           window.__kTgUnlinkAt = now;
           if (K) K.toast('همگام‌سازی با ربات… برای جدا کردن تلگرام دوباره بزن');
           /* manual sync must report its real result, not fail silently;
              on the reload path botSync stashes the toast for wire() */
+          rowBusy('s-telegram', 'k-tg-s', 'در حال همگام‌سازی با ربات…');
           botSync(true, {manual: true}).then(function (res) {
+            rowDone('s-telegram');
             if (res && res.reloading) return;
             if (K) K.toast(botSyncMsg(res));
             paintAccount();
           });
         }
-      });
+      }).catch(function () { rowDone('s-telegram'); });
+      }
     } else if (hit('#s-google')) {
       stop(); e.stopImmediatePropagation();
       if (!isLogged()) { if (K) K.go('login', false); }
@@ -2097,7 +2194,17 @@
     } else if (hit('#s-acct')) {
       stop();
       if (!isLogged()) { if (K) K.go('login', false); }
-      else if (K) { Sync.pull(true); K.toast('در حال همگام‌سازی…'); }
+      else if (K && !rowIsBusy('s-acct')) {
+        rowBusy('s-acct', 'k-acct-s', 'در حال همگام‌سازی…');
+        Sync.pull(true).then(function () { return Sync.push(); }).then(function (ok) {
+          rowDone('s-acct');
+          K.toast(ok && !Sync.lastErr ? 'همگام شد ✅'
+            : 'همگام‌سازی نشد؛ ' + whyFailed(Sync.lastErr && Sync.lastErr.status));
+        }, function () {
+          rowDone('s-acct');
+          K.toast('همگام‌سازی نشد؛ دوباره تلاش کن');
+        });
+      }
     }
   }, true);
 

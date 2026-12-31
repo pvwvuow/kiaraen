@@ -7,56 +7,71 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
    reporter sends the visible slot's viewport rect to the native bridge,
    which overlays the one banner view exactly there. No bottom bar.
 
-   Scroll tracking (v0.10.28): scroll events alone lag the compositor by
-   a frame or two, so the overlay visibly floated/jumped while scrolling
-   (Mohammad's phone). Instead, while anything is moving we run a
-   requestAnimationFrame loop: rAF fires in step with the frame being
-   drawn, so the rect read there is that frame's true slot position.
-   The loop stops after a few stable frames. Positions are sent as
-   unrounded floats (rounding made the banner step in whole pixels). */
+   Scrolling: a native view over the WebView can never move in the same
+   frame as the page, so it visibly swam against its slot. It is now
+   hidden while its slot moves and shown once the slot has been still for
+   a few frames, so it only ever appears fixed in place. */
 (function () {
-  var lastX = -9999, lastY = -9999, lastW = -1, lastH = -1;
-  function report() {
-    var bridge = window.KiaraNative;
-    if (!bridge || !bridge.reportAdSlot) return false;
-    var pick = null;
-    /* a sheet/modal over the page must not have the banner floating on it */
-    var sheet = document.querySelector('.kp-sheet.on, .modal.on');
-    if (!sheet && document.body.classList.contains('kiara-ad-loaded')) {
-      var slots = document.querySelectorAll('.kiara-adslot');
-      for (var i = 0; i < slots.length; i++) {
-        var r = slots[i].getBoundingClientRect();
-        /* fully inside the viewport and clear of the bottom nav */
-        if (r.height > 0 && r.width > 0 && r.top >= 8 &&
-            r.bottom <= window.innerHeight - 76 && r.left >= 0 &&
-            r.right <= window.innerWidth) { pick = r; break; }
-      }
+  var sent = '', prev = '', stillFrames = 0;
+  var HIDE = '-1,-1,0,0';
+  /* true only when nothing (dialog, sheet, nav, overlay) is on top */
+  function uncovered(slot, r) {
+    if (!document.elementFromPoint) return true;
+    var pts = [[r.left + r.width / 2, r.top + r.height / 2],
+      [r.left + 6, r.top + 6], [r.right - 6, r.top + 6],
+      [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
+    for (var i = 0; i < pts.length; i++) {
+      var hit = document.elementFromPoint(pts[i][0], pts[i][1]);
+      if (hit !== slot && !(hit && slot.contains(hit))) return false;
     }
-    var x = pick ? pick.left : -1, y = pick ? pick.top : -1;
-    var w = pick ? pick.width : 0, h = pick ? pick.height : 0;
-    if (Math.abs(x - lastX) < 0.02 && Math.abs(y - lastY) < 0.02 &&
-        w === lastW && h === lastH) return false;
-    lastX = x; lastY = y; lastW = w; lastH = h;
-    try { bridge.reportAdSlot(x, y, w, h); } catch (e) {}
     return true;
   }
-  var tracking = false, stableFrames = 0;
+  function find() {
+    if (!document.body.classList.contains('kiara-ad-loaded')) return HIDE;
+    if (document.querySelector('.kp-sheet.on, .modal.on')) return HIDE;
+    var slots = document.querySelectorAll('.kiara-adslot');
+    for (var i = 0; i < slots.length; i++) {
+      var r = slots[i].getBoundingClientRect();
+      if (r.height > 0 && r.width > 0 && r.top >= 8 && r.left >= 0 &&
+          r.bottom <= window.innerHeight && r.right <= window.innerWidth &&
+          uncovered(slots[i], r))
+        return [r.left, r.top, r.width, r.height].join(',');
+    }
+    return HIDE;
+  }
+  function send(v) {
+    var bridge = window.KiaraNative;
+    if (!bridge || !bridge.reportAdSlot || v === sent) return;
+    sent = v;
+    var p = v.split(',').map(Number);
+    try { bridge.reportAdSlot(p[0], p[1], p[2], p[3]); } catch (e) {}
+  }
+  var tracking = false;
   function track() {
-    if (report()) stableFrames = 0; else stableFrames++;
-    if (stableFrames < 10) requestAnimationFrame(track);
+    var now = find();
+    if (now === prev) stillFrames++; else { stillFrames = 0; prev = now; }
+    if (now !== sent && now !== HIDE && stillFrames < 8) send(HIDE);
+    else send(now);
+    if (stillFrames < 12) requestAnimationFrame(track);
     else tracking = false;
   }
   function startTrack() {
-    stableFrames = 0;
     if (tracking) return;
     tracking = true;
+    stillFrames = 0;
     requestAnimationFrame(track);
+  }
+  function onScroll() {
+    send(HIDE);
+    prev = '';
+    stillFrames = 0;
+    startTrack();
   }
   /* native calls this once the banner actually loads (no fill = slots
      stay collapsed, no empty gaps) */
   window.KiaraAdLoaded = function () {
     document.body.classList.add('kiara-ad-loaded');
-    lastX = -9999;
+    sent = '';
     startTrack();
   };
   /* After login/logout/account-switch the page reloads and loses
@@ -69,7 +84,7 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
     if (bridge && bridge.refreshAds) {
       try { bridge.refreshAds(); } catch (e) {}
     }
-    lastX = -9999;
+    sent = '';
     startTrack();
   }
   window.KiaraAdsRefresh = refreshAds;
@@ -78,7 +93,7 @@ window.KIARA_ADS={yektanet:{enabled:false,publisherId:'',slotId:''}};
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) refreshAds();
   });
-  document.addEventListener('scroll', startTrack, true);
+  document.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', startTrack);
   if (window.MutationObserver) {
     new MutationObserver(startTrack).observe(document.body,

@@ -589,6 +589,16 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             Ads.maybeShowInterstitial(activity)
         }
 
+        /** Page (re)loaded or came back: re-announce a loaded banner, else retry. */
+        @JavascriptInterface
+        fun refreshAds() {
+            activity.runOnUiThread {
+                Ads.refreshBanner {
+                    webView?.evaluateJavascript("window.KiaraAdLoaded && KiaraAdLoaded()", null)
+                }
+            }
+        }
+
         /** Visible in-page ad slot rect (CSS px); width 0 hides the banner. */
         @JavascriptInterface
         fun reportAdSlot(x: Double, y: Double, w: Double, h: Double) {
@@ -744,7 +754,8 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             val supabaseHost = runCatching { Uri.parse(BuildConfig.SUPABASE_URL).host }
                 .getOrNull()
             val allowed = uri.scheme == "https" &&
-                (uri.host == "t.me" || (supabaseHost != null && uri.host == supabaseHost))
+                (uri.host == "t.me" || uri.host == "accounts.google.com" ||
+                    (supabaseHost != null && uri.host == supabaseHost))
             if (!allowed) return
             activity.runOnUiThread { this@KiaraWebHost.openExternal(uri) }
         }
