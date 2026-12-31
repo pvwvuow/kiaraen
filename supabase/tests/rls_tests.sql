@@ -88,10 +88,13 @@ select throws_ok(
     'cross-user review insert must be denied'
 );
 
--- 8. review_log is append-only: UPDATE denied (no policy)
-select throws_ok(
-    $q$ update public.review_log set result = 'easy' $q$,
-    '42501',
+-- 8. review_log is append-only: no UPDATE policy, so RLS filters every
+--    row out — the statement succeeds but changes nothing (it does NOT
+--    raise 42501; expecting a throw made this test fail on a correct schema)
+update public.review_log set result = 'easy';
+select is(
+    (select count(*) from public.review_log where result = 'easy'),
+    0::bigint,
     'review_log must be immutable for clients'
 );
 

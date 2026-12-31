@@ -47,6 +47,25 @@ class SrsLiteTest {
     }
 
     @Test
+    fun `corrupt pulled state still schedules a real interval`() {
+        // interval 0 with reps >= 4 (or a NaN ease) used to stay due forever
+        val zero = SrsLite.next(
+            SrsLite.State("review", 2.5f, 0f, 5, 0L), grade = true, nowEpochMs = now,
+        )
+        assertTrue(zero.intervalDays >= 1f)
+        assertTrue(zero.dueAtEpochMs > now)
+        val nan = SrsLite.next(
+            SrsLite.State("review", Float.NaN, Float.NaN, 5, 0L), grade = true, nowEpochMs = now,
+        )
+        assertTrue(nan.intervalDays.isFinite() && nan.intervalDays >= 1f)
+        assertTrue(nan.easeFactor.isFinite())
+        val nanWrong = SrsLite.next(
+            SrsLite.State("review", Float.NaN, 7f, 3, 0L), grade = false, nowEpochMs = now,
+        )
+        assertTrue(nanWrong.easeFactor.isFinite())
+    }
+
+    @Test
     fun `interval capped at 180 days`() {
         var s = SrsLite.newStartingState
         repeat(15) { s = SrsLite.next(s, true, now) }

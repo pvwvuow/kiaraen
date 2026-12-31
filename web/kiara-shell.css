@@ -1,5 +1,10 @@
 /* kiara shell: the approved 390x843 design fills the phone screen (no mockup frame) */
-html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #F7F6F3 !important; }
+/* In-app theme choice is the only authority (Mohammad 2026-12-31): declare
+   light explicitly so a phone in system dark mode never force-darkens the
+   light theme; html.kdark declares dark so the dark design is not inverted. */
+html { color-scheme: light; }
+html.kdark { color-scheme: dark; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #FFFEF9 !important; }
 body { display: block !important; padding: 0 !important; min-height: 0 !important; -webkit-user-select: none; user-select: none; }
 .stage {
   position: absolute !important; left: 50%; top: var(--kt, 0px); margin: 0 !important;
@@ -10,3 +15,97 @@ body { display: block !important; padding: 0 !important; min-height: 0 !importan
 .status .time, .status .sicons, .vstatus .time, .vstatus .vsicons { visibility: hidden; }
 * { -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
+/* dark mode: text sitting on cream/yellow image plates must stay dark,
+   and text on the charcoal folder button must stay light (the generated
+   dark stylesheet remaps both the wrong way because the plates are images) */
+html.kdark #scr-home .gobtn span { color: #FFFDF7 !important; }
+html.kdark #scr-profile .pname,
+html.kdark #scr-profile .plevel b,
+html.kdark #scr-profile .stat-r b,
+html.kdark #scr-profile .stat-l b { color: #1C1A17 !important; }
+html.kdark #scr-profile .stat-r span,
+html.kdark #scr-profile .stat-l span { color: #6E675A !important; }
+html.kdark #scr-profile .pedit { background: #FFFDF8 !important; }
+html.kdark #scr-profile .pedit .ein span { color: #1C1A17 !important; }
+html.kdark #scr-home .fmeta h2,
+html.kdark #scr-home .folder .tabtxt { color: #1C1A17 !important; }
+html.kdark #scr-home .fmeta .lesson { color: rgba(74,55,6,.85) !important; }
+/* dark quiz: generated dark sheet makes option borders near-white and harsh */
+html.kdark #scr-quiz .opt:not(.ok):not(.bad) { border-color: rgba(245,239,226,.22) !important; }
+html.kdark, html.kdark body { background: #161411 !important; }
+/* auth screens hide the bottom nav; its fade overlay must not wash out
+   the guest/alt actions sitting at the bottom of the form */
+body:has(#scr-login.on) .navlift, body:has(#scr-signup.on) .navlift,
+body:has(#scr-forgot.on) .navlift, body:has(#scr-reset.on) .navlift { display: none !important; }
+
+/* ── loading / splash ──
+   Painted by CSS alone (this sheet is in <head>) so the very first frame
+   is the Kiara splash — vivid yellow + exact Kiara head — never a blank
+   or white flash while the 16 MB page and its scripts load. kiara-live /
+   kiara-pages add html.kready once the app is built; the splash fades.
+   Failsafe: if a script dies, the splash still fades itself out after
+   7s instead of trapping the user behind it. */
+/* ONE loading look everywhere (Mohammad 2026-12-29): Kiara head alone on
+   vivid yellow, no white disc, no wordmark — identical size/position to
+   the launch window, Android 12+ splash and native splash (205px image =
+   ~190px visible head, centred), so cold start is a single still picture. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 9998; pointer-events: none;
+  background: #FECE01 url("kiara-head.png") center / 205px auto no-repeat;
+  transition: opacity .45s ease;
+  animation: k-splash-failsafe .6s ease 7s forwards;
+}
+html.kready body::before { opacity: 0; animation: none; }
+@keyframes k-splash-failsafe { to { opacity: 0; visibility: hidden; } }
+/* no half-built UI peeking around the splash edges (same 7s failsafe:
+   if every script died, the UI still appears instead of a blank page) */
+html:not(.kready) .stage {
+  visibility: hidden;
+  animation: k-stage-failsafe .1s linear 7s forwards;
+}
+@keyframes k-stage-failsafe { to { visibility: visible; } }
+
+/* ── button press feedback ──
+   kiara-live.js adds .k-press on pointerdown (and plays the click pop +
+   haptic). `scale` is its own property, so it composes with the design's
+   transforms (centred speaker, stage fit) instead of overriding them —
+   the old per-button :active{transform:scale()} rules both missed most
+   buttons and broke centred ones. */
+* { -webkit-tap-highlight-color: transparent; }
+.k-press { scale: var(--k-press-scale, .95) !important; transition: scale .1s ease-out !important; }
+@media (prefers-reduced-motion: reduce) { .k-press { scale: none !important; } }
+
+/* ── loading animations: buttons / actions (Mohammad 2026-12-29) ──
+   One spinner for every async action: login, signup, Google/Telegram,
+   update check/download, delete account, sync and primary buttons.
+   .k-busy is set by kiara-auth busy(), kiara-pages setBusy/delete and the
+   global primary-button pulse in kiara-live.js. */
+button.k-busy, [role="button"].k-busy {
+  display: flex !important; align-items: center !important;
+  justify-content: center !important; gap: 10px !important;
+  pointer-events: none !important; opacity: .78 !important;
+}
+/* the spinner sits in the flow next to the label, so the two are centred
+   together on any button size (border-box: the ring must not outgrow 1.25em) */
+button.k-busy::after, [role="button"].k-busy::after {
+  content: ""; flex: none; box-sizing: border-box;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 3px solid rgba(128,120,100,.3); border-top-color: currentColor;
+  animation: k-spin .7s linear infinite; pointer-events: none;
+}
+@keyframes k-spin { to { transform: rotate(360deg); } }
+/* slim top load bar flashed on primary actions / screen changes */
+.k-loadbar {
+  position: fixed; top: 0; left: 0; height: 5px; width: 0; z-index: 10000;
+  background: #29261F; border-radius: 0 99px 99px 0; opacity: 0;
+  pointer-events: none;
+}
+.k-loadbar.on { opacity: 1; animation: k-loadbar .65s ease-out forwards; }
+@keyframes k-loadbar { 0% { width: 0; } 55% { width: 72%; } 100% { width: 100%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  button.k-busy::after, [role="button"].k-busy::after { animation-duration: 1.6s; }
+  .k-loadbar.on { animation-duration: .01s; }
+}
+
+/* long messages wrap instead of running off both edges */
+#toast.toast, .toast { white-space: normal !important; width: max-content; max-width: calc(100vw - 32px); text-align: center; line-height: 1.7; }

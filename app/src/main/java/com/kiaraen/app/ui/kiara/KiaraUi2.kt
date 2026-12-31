@@ -1,29 +1,29 @@
 package com.kiaraen.app.ui.kiara
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -33,11 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -47,15 +53,14 @@ import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
 import com.kiaraen.app.ui.theme.CapsuleGradient
 import com.kiaraen.app.ui.theme.CardCream
-import com.kiaraen.app.ui.theme.Charcoal
-import com.kiaraen.app.ui.theme.CharcoalShade
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
 import com.kiaraen.app.ui.theme.GoldShade
-import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.IceCream
+import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
+import com.kiaraen.app.ui.theme.OnGold
 import com.kiaraen.app.ui.theme.TrackBrown
 
 /**
@@ -63,14 +68,14 @@ import com.kiaraen.app.ui.theme.TrackBrown
  * concrete element of the HTML prototype (kiara-app.html previews).
  */
 
-/** Dark charcoal clay button — the «ادامه بده» on the home folder card. */
+/** Vivid clay button variant (legacy name kept) — #FECE01, dark text. */
 @Composable
 fun CharcoalButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 54.dp,
-    fontSize: TextUnit = 16.sp,
+    height: Dp = 48.dp,
+    fontSize: TextUnit = 15.sp,
     leading: (@Composable RowScope.() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -80,24 +85,27 @@ fun CharcoalButton(
             Modifier
                 .fillMaxWidth()
                 .height(height)
-                .background(CharcoalShade, shape)
+                .background(GoldShade, shape)
                 .align(Alignment.BottomCenter),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height - 5.dp)
-                .background(Charcoal, shape)
-                .clickable { onClick() }
+                .clip(shape)
+                .background(Gold, shape)
+                .clickable(role = Role.Button) { onClick() }
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            leading?.invoke(this)
-            Spacer(Modifier.width(8.dp))
+            if (leading != null) {
+                leading.invoke(this)
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text,
-                color = Gold,
+                color = OnGold,
                 fontSize = fontSize,
                 fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center,
@@ -113,23 +121,37 @@ fun OutlineButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 50.dp,
-    fontSize: TextUnit = 15.sp,
+    height: Dp = 46.dp,
+    fontSize: TextUnit = 14.5.sp,
     textColor: Color = Ink,
     leading: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier = modifier
             .height(height)
-            .background(Cream, RoundedCornerShape(percent = 50))
-            .clickable { onClick() }
-            .padding(horizontal = 22.dp),
+            .clip(shape)
+            .background(Cream, shape)
+            .border(1.dp, Line, shape)
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            leading?.invoke(this)
-            Spacer(Modifier.width(6.dp))
-            Text(text, color = textColor, fontSize = fontSize, fontWeight = FontWeight.Black)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (leading != null) {
+                leading.invoke(this)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text,
+                color = textColor,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -143,14 +165,15 @@ fun OutlineButton(
 fun CapsuleBar(
     fraction: Float,
     modifier: Modifier = Modifier,
-    height: Dp = 14.dp,
-    track: Color = Color(0xFFEFEAE0),
+    height: Dp = 10.dp,
+    track: Color = IceCream,
 ) {
     val f = fraction.coerceIn(0f, 1f)
     Box(
         modifier
             .fillMaxWidth()
             .height(height)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(f, 0f..1f) }
             .background(track, RoundedCornerShape(percent = 50)),
     ) {
         Box(
@@ -162,32 +185,27 @@ fun CapsuleBar(
     }
 }
 
-/** Gold rounded-square button with the ‹ chevron — back affordance of detail screens. */
+/** Round white back button with the clay arrow (API name kept). */
 @Composable
-fun BackSquare(onBack: () -> Unit, modifier: Modifier = Modifier, size: Dp = 46.dp) {
+fun BackSquare(onBack: () -> Unit, modifier: Modifier = Modifier, size: Dp = 44.dp) {
     Box(
         modifier
             .size(size)
-            .background(GoldShade, RoundedCornerShape(15.dp))
-            .padding(bottom = 0.dp),
+            .clip(CircleShape)
+            .background(Cream, CircleShape)
+            .border(1.dp, Line, CircleShape)
+            .clickable(role = Role.Button) { onBack() }
+            .semantics { contentDescription = "بازگشت" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(size)
-                .background(Gold, RoundedCornerShape(15.dp))
-                .clickable { onBack() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("‹", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Ink)
-        }
+        ClayIcon(R.drawable.clay_arrow_back, size * 0.5f)
     }
 }
 
 /**
  * Standard header of every detail screen:
  * [title] big black + optional [subtitle] muted on the right (RTL),
- * gold back square on the left edge — exactly the approved sticky header.
+ * vivid back square on the left edge, optional clay icon by the title.
  */
 @Composable
 fun DetailHeader(
@@ -195,15 +213,21 @@ fun DetailHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** Optional soft 3D clay icon (drawable/clay_*.png) beside the title. */
+    icon: Int? = null,
 ) {
     Row(
         modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            ClayIcon(icon, 36.dp)
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Black,
                 color = Ink,
                 maxLines = 1,
@@ -225,24 +249,35 @@ fun DetailHeader(
 /** Gold switch — «یادآور روزانه» / تنظیمات toggles. */
 @Composable
 fun KiaraSwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val trackW = 58.dp
-    val trackH = 34.dp
-    val knob = 26.dp
+    val trackW = 52.dp
+    val trackH = 32.dp
+    val knob = 24.dp
+    // 48dp touch target around the slimmer 52×32 visual track.
     Box(
         modifier
             .width(trackW)
-            .height(trackH)
-            .background(if (on) Gold else IceCream, RoundedCornerShape(percent = 50))
-            .clickable { onChange(!on) },
+            .height(48.dp)
+            .toggleable(value = on, role = Role.Switch) { onChange(it) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier
-                .padding(horizontal = 4.dp)
-                .size(knob)
-                .graphicsLayer { translationX = if (on) trackW.toPx() - knob.toPx() - 8.dp.toPx() else 0f }
-                .background(Color.White, CircleShape),
-        )
+                .width(trackW)
+                .height(trackH)
+                .background(if (on) Gold else IceCream, RoundedCornerShape(percent = 50)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(knob)
+                    .graphicsLayer {
+                        translationX = if (on) trackW.toPx() - knob.toPx() - 8.dp.toPx() else 0f
+                    }
+                    .background(Color.White, CircleShape)
+                    .border(1.dp, Line, CircleShape),
+            )
+        }
     }
 }
 
@@ -257,6 +292,7 @@ fun SegmentedPill(
     Row(
         modifier
             .background(IceCream, RoundedCornerShape(percent = 50))
+            .border(1.dp, Line, RoundedCornerShape(percent = 50))
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -265,14 +301,14 @@ fun SegmentedPill(
                 Modifier
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (i == selected) Gold else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .selectable(selected = i == selected, role = Role.RadioButton) { onSelect(i) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
                     label,
                     fontSize = 13.sp,
                     fontWeight = if (i == selected) FontWeight.Black else FontWeight.SemiBold,
-                    color = if (i == selected) Ink else Muted,
+                    color = if (i == selected) OnGold else Muted,
                 )
             }
         }
@@ -301,7 +337,7 @@ fun SpinningGoldRing(
     val ring = Brush.sweepGradient(
         0.00f to Gold,
         0.45f to Color(0xFFFF9D2E),
-        0.75f to Color(0xFFFFE68A),
+        0.75f to Color(0xFFFFE45C),
         1.00f to Gold,
     )
     Box(modifier.graphicsLayer { alpha = shimmer }) {
@@ -332,10 +368,11 @@ fun AccordionRow(
     Column(
         modifier
             .fillMaxWidth()
-            .background(Cream, RoundedCornerShape(18.dp))
-            .clickable { open.value = !open.value }
+            .kiaraCard(20.dp)
+            .clickable(role = Role.Button) { open.value = !open.value }
+            .semantics { stateDescription = if (isOpen) "باز" else "بسته" }
             .animateContentSize()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 2.dp),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -348,11 +385,10 @@ fun AccordionRow(
                 color = Ink,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                if (isOpen) "‹" else "›",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                color = Muted,
+            ClayIcon(
+                R.drawable.clay_arrow_back,
+                20.dp,
+                modifier = Modifier.graphicsLayer { rotationZ = if (isOpen) -90f else 0f },
             )
         }
         if (isOpen) {
@@ -374,7 +410,7 @@ fun IconButtonGhost(
     contentDesc: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
+    size: Dp = 44.dp,
     tintActive: Boolean = false,
 ) {
     Box(
@@ -383,14 +419,17 @@ fun IconButtonGhost(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { onClick() },
+                role = Role.Button,
+            ) { onClick() }
+            .semantics { contentDescription = contentDesc },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Image(
             painterResource(res),
-            contentDesc,
-            modifier = Modifier.size(size * 0.62f)
+            null,
+            modifier = Modifier.size(size * 0.55f)
                 .graphicsLayer { alpha = if (tintActive) 1f else 0.9f },
+            contentScale = ContentScale.Fit,
         )
     }
 }
@@ -398,14 +437,20 @@ fun IconButtonGhost(
 /** شمارنده قلب‌ها — the lives row of learn/quiz sessions. */
 @Composable
 fun HeartsRow(lives: Int, total: Int = 3, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+        modifier.semantics {
+            contentDescription = "${lives.coerceIn(0, total)} قلب از $total"
+        },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
         repeat(total) { i ->
             androidx.compose.foundation.Image(
-                painterResource(R.drawable.ki_g_heart),
+                painterResource(R.drawable.clay_heart),
                 null,
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(24.dp)
                     .graphicsLayer { alpha = if (i < lives) 1f else 0.28f },
+                contentScale = ContentScale.Fit,
             )
         }
     }
@@ -414,7 +459,13 @@ fun HeartsRow(lives: Int, total: Int = 3, modifier: Modifier = Modifier) {
 /** Progress dots for carousel/stack positions (active = gold capsule). */
 @Composable
 fun ProgressDots(count: Int, active: Int, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.semantics {
+            contentDescription = "مرحله ${active + 1} از $count"
+        },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         repeat(count) { i ->
             Box(
                 Modifier
@@ -426,15 +477,24 @@ fun ProgressDots(count: Int, active: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** TrackBrown tube with gold fill — the folder-card progress (kept from home). */
+/** Light track with solid vivid fill — the home progress bar recipe. */
 @Composable
 fun FolderTube(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.height(11.dp).background(TrackBrown, RoundedCornerShape(6.dp))) {
+    Box(
+        modifier
+            .height(7.dp)
+            .semantics {
+                progressBarRangeInfo =
+                    ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+            }
+            .clip(RoundedCornerShape(percent = 50))
+            .background(TrackBrown, RoundedCornerShape(percent = 50)),
+    ) {
         Box(
             Modifier
                 .fillMaxWidth(fraction.coerceIn(0.03f, 1f))
                 .fillMaxHeight()
-                .background(CapsuleGradient, RoundedCornerShape(6.dp)),
+                .background(Gold, RoundedCornerShape(percent = 50)),
         )
     }
 }

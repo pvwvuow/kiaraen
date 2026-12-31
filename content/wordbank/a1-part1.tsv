@@ -11,7 +11,7 @@ excuse me|expr|ببخشید
 yes|int|بله
 no|int|نه
 okay|int|باشه
-welcome|int|خواهش می‌کنم
+welcome|int|خوش آمدید
 good morning|expr|صبح بخیر
 good afternoon|expr|عصر بخیر
 good night|expr|شب بخیر
@@ -59,11 +59,11 @@ problem|n|مشکل
 question|n|سؤال
 answer|n|پاسخ
 word|n|واژه
-sentence|n|جمله
+sentence|n|جمله؛ محکومیت
 language|n|زبان
 message|n|پیام
 story|n|داستان
-joke|n|جک
+joke|n|شوخی؛ جوک
 talk|v|صحبت کردن
 speak|v|حرف زدن
 say|v|گفتن
@@ -239,7 +239,7 @@ walnut|n|گردو
 peanut|n|بادام‌زمینی
 dessert|n|دسر
 cake|n|کیک
-cookie|n|بیسکویت
+cookie|n|بیسکویت؛ کوکی
 chocolate|n|شکلات
 candy|n|آب‌نبات
 ice cream|n|بستنی

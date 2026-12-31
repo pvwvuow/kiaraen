@@ -2,8 +2,9 @@
 """
 build_content_pack.py — single source of truth pipeline.
 
-Reads the Kiara word bank (content/wordbank/*.tsv, 5000 words, 6 levels,
-~101 categories, 16 collections) and emits a compact, versioned content pack:
+Reads the Kiara word bank (content/wordbank/*.tsv, 6 levels,
+101 categories, 16 collections; extra per-word collection tags in
+colls-extras.tsv) and emits a compact, versioned content pack:
 
     content-pack.json   →  committed to git, bundled in the APK (assets),
                            and uploaded to Supabase Storage by load_content_supabase.py
@@ -18,8 +19,16 @@ Pack format (compact arrays keep the APK asset small):
   "words": [["hello","int","سلام",<catIndex>,[<collIdx>,...]], ...]
 }
 
-Run:  python3 scripts/build_content_pack.py
+Run:  python3 scripts/build_content_pack.py [--out PATH]
+
+WARNING: the default output overwrites content-pack.json with the v1
+CEFR pack. Since the unified curriculum landed, content-pack.json in
+the repo is the v2 book pack — regenerate the v1 pack to a scratch
+path and feed it to build_curriculum.py instead:
+    python3 scripts/build_content_pack.py --out build/cefr-v1.json
+    python3 scripts/build_curriculum.py --cefr-pack build/cefr-v1.json
 """
+import argparse
 import json
 import re
 import sys
@@ -98,6 +107,12 @@ def parse_level(lv: str):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(OUT),
+                    help="output path (default: content-pack.json; use a "
+                         "scratch path such as build/cefr-v1.json when "
+                         "regenerating the unified curriculum)")
+    out = Path(ap.parse_args().out)
     pack = {
         "v": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -109,10 +124,25 @@ def main():
         "words": [],
     }
 
+    # extra per-word collection tags (colls-extras.tsv):
+    # "<1-based collection index>|<comma-separated bank lemmas>" per line.
+    extra_tags = {}
+    extras_file = BANK / "colls-extras.tsv"
+    if extras_file.is_file():
+        for raw in extras_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            idx, _, lemmas = line.partition("|")
+            ci = int(idx.strip())
+            if not (1 <= ci <= 16):
+                sys.exit(f"!! bad collection index {ci} in colls-extras.tsv")
+            for lemma in lemmas.split(","):
+                extra_tags.setdefault(lemma.strip().lower(), set()).add(ci)
+
     total = 0
     per_level = {}
-    seen_global = {}          # (word,pos) → level; lowest level wins (a word lives in ONE level)
-    dropped = []
+    seen_global = {}          # (word,pos) → level; a word lives in ONE level
     for lv in LVLS:
         cats, words = parse_level(lv)
         base = len(pack["cats"])
@@ -122,9 +152,12 @@ def main():
         for w, pos, fa, cat_idx, mask in words:
             k = (w.lower(), pos)
             if k in seen_global:
-                dropped.append(f"{w}|{pos} ({seen_global[k]} kept, {lv} dropped)")
-                continue
+                # No silent drops: merge the second sense into the kept
+                # row's fa (or delete the row) in the TSVs instead.
+                sys.exit(f"!! cross-level dup {w}|{pos} ({seen_global[k]} and {lv})")
             seen_global[k] = lv
+            for ci in extra_tags.get(w.lower(), ()):
+                mask |= 1 << (ci - 1)
             cols = [b + 1 for b in range(16) if mask & (1 << b)]
             pack["words"].append([w, pos, fa, base + cat_idx, cols])
             lvl_words += 1
@@ -132,15 +165,11 @@ def main():
         total += lvl_words
         print(f"{lv}: {lvl_words:5d} words, {len(cats):3d} categories")
 
-    if dropped:
-        print(f"\ndropped {len(dropped)} cross-level repeats (first occurrence kept):")
-        for d in dropped:
-            print(f"   - {d}")
-
-    OUT.write_text(json.dumps(pack, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    kb = OUT.stat().st_size / 1024
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(pack, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    kb = out.stat().st_size / 1024
     print(f"\nTOTAL: {total} words, {len(pack['cats'])} categories, {len(pack['colls'])} collections")
-    print(f"written: {OUT} ({kb:.0f} KB)")
+    print(f"written: {out} ({kb:.0f} KB)")
 
 
 if __name__ == "__main__":

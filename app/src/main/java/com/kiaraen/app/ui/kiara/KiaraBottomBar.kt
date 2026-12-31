@@ -2,8 +2,9 @@ package com.kiaraen.app.ui.kiara
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,68 +23,72 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
-import com.kiaraen.app.ui.theme.Ink
 
 data class KiaraTab(
     val route: String,
     val label: String,
-    val iconRes: Int,
+    /** Soft 3D clay icon drawable (no faces), same set as the WebView. */
+    val icon: Int,
 )
 
 /**
- * The four approved tabs. Icons are the exact 3D assets extracted from
- * kiara-app.html (`.nitem .ni` / `.nitem .nic .ic` — one image per tab, shown
- * plain when inactive and over the gold square when active).
+ * The four tabs — soft 3D clay icons (approved 2026-12-26), mirroring the
+ * WebView nav in web/kiara-home.js (NAV) + kiara-home.css (.nitem/.kclay):
+ * home / book / trophy / mascot-profile, full colour on a soft-yellow pill
+ * when active, muted clay (desaturated) + grey #9A9587 label when not.
  */
 val KIARA_TABS = listOf(
-    KiaraTab("home", "خانه", R.drawable.ki2_nav_home),
-    KiaraTab("words", "واژه‌ها", R.drawable.ki2_nav_words),
-    KiaraTab("progress", "پیشرفت", R.drawable.ki2_nav_progress),
-    KiaraTab("profile", "من", R.drawable.ki2_nav_profile),
+    KiaraTab("home", "خانه", R.drawable.clay_home),
+    KiaraTab("words", "واژه‌ها", R.drawable.clay_book),
+    KiaraTab("progress", "پیشرفت", R.drawable.clay_trophy),
+    KiaraTab("profile", "من", R.drawable.clay_profile),
 )
 
-private val NavLabel = Color(0xFF75705F)
-private val PanelCream = Color(0xFFFAF9F6)
+private val NavGrey = Color(0xFF8A8578)
+private val NavActive = Color(0xFFD99A00)
 
-/**
- * The approved floating bottom bar, geometry copied verbatim from
- * kiara-app.html (native 853-space ÷ 2.188 → dp):
- *   panel #FAF9F6, radius 44→20dp, bar height 180→82dp;
- *   inactive icon 98→45dp + label 27→12sp #75705F;
- *   active: gold square 126→58dp with the icon 86→39dp on top, label ink 800.
- * Fluid: width fills the screen with equal weights, so it stays correct on
- * any device size (the responsive fix of the absolute-positioned prototype).
- */
+/** White floating bar (dark: #232019), border #F3EEDF, soft shadow. */
 @Composable
 fun KiaraBottomBar(
     currentRoute: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val dark = isSystemInDarkTheme()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .shadow(
-                elevation = 18.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = Color(0x26786946),
-                spotColor = Color(0x26786946),
+                elevation = 8.dp,
+                shape = RoundedCornerShape(22.dp),
+                ambientColor = Color(0x1A786946),
+                spotColor = Color(0x1A786946),
             )
-            .background(PanelCream, RoundedCornerShape(20.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(if (dark) Color(0xFF232019) else Color.White, RoundedCornerShape(22.dp))
+            .border(
+                1.dp,
+                if (dark) Color(0xFF35301F) else Color(0xFFF3EEDF),
+                RoundedCornerShape(22.dp),
+            )
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KIARA_TABS.forEach { tab ->
             TabItem(
                 tab = tab,
                 selected = currentRoute?.startsWith(tab.route) == true,
+                dark = dark,
                 onClick = { onSelect(tab.route) },
                 modifier = Modifier.testTag("tab_${tab.route}"),
             )
@@ -91,50 +97,62 @@ fun KiaraBottomBar(
 }
 
 @Composable
-private fun RowScope.TabItem(tab: KiaraTab, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RowScope.TabItem(
+    tab: KiaraTab,
+    selected: Boolean,
+    dark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
+    val inactive = if (dark) Color(0xFFA79E8C) else NavGrey
+    val active = if (dark) Color(0xFFFFC400) else NavActive
     Column(
         modifier = modifier
             .weight(1f)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .kiaraPressScale(interaction, 0.92f)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+            ) { onClick() }
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (selected) {
-            // gold square (the exact nav_square asset) + icon overlay, 58dp
-            Box(
-                modifier = Modifier.size(56.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painterResource(R.drawable.ki2_nav_square),
-                    null,
-                    modifier = Modifier.fillMaxWidth(),
+        Box(
+            Modifier
+                .background(
+                    if (selected) {
+                        if (dark) Color(0xFF33290E) else Color(0xFFFFF3D6)
+                    } else {
+                        Color.Transparent
+                    },
+                    RoundedCornerShape(999.dp),
                 )
-                Image(
-                    painterResource(tab.iconRes),
-                    tab.label,
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier.size(56.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painterResource(tab.iconRes),
-                    tab.label,
-                    modifier = Modifier.size(42.dp),
-                )
-            }
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(tab.icon),
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                contentScale = ContentScale.Fit,
+                alpha = if (selected) 1f else 0.8f,
+                colorFilter = if (selected) {
+                    null
+                } else {
+                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.5f) })
+                },
+            )
         }
-        Spacer(Modifier.height(1.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             tab.label,
-            fontSize = 11.5.sp,
+            fontSize = 12.5.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-            color = if (selected) Ink else NavLabel,
+            color = if (selected) active else inactive,
             maxLines = 1,
         )
     }

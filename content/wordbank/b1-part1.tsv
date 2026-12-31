@@ -6,7 +6,7 @@ candidate|n|کاندید
 cover letter|n|نامه معرفی
 portfolio|n|نمونه‌کار
 trainee|n|کارآموز تازه‌کار
-probation|n|دوره آزمایشی
+probation|n|دورهٔ آزمایشی؛ حکم تعلیقی تحت نظارت
 notice|n|اخطار
 resignation|n|استعفا
 layoff|n|تعدیل نیرو
@@ -20,7 +20,7 @@ brainstorming|n|طوفان فکری
 collaboration|n|همکاری
 teamwork|n|کار تیمی
 leadership|n|رهبری
-delegation|n|واگذاری مسئولیت
+delegation|n|هیئت نمایندگی؛ واگذاری
 hierarchy|n|سلسله‌مراتب
 department|n|دپارتمان
 branch office|n|شعبه
@@ -50,7 +50,7 @@ policy|n|خط‌مشی
 procedure|n|رویه
 protocol|n|پروتکل
 compliance|n|انطباق
-regulation work|n|مقررات
+regulation|n|مقررات
 workshop|n|کارگاه
 seminar|n|سمینار
 conference|n|کنفرانس
@@ -101,7 +101,7 @@ layover|n|توقف بین پرواز
 jet lag|n|اختلاف ساعت سفر
 time zone|n|منطقه زمانی
 currency exchange|n|صرافی
-travel light|expr|سفر با چمدان کم
+travel light|expr|سبک سفر کردن
 compass|n|قطب‌نما
 binoculars|n|دوربین دوچشمی
 souvenir shop|n|فروشگاه سوغات
@@ -121,14 +121,12 @@ animation|n|انیمیشن
 sitcom|n|سریال کمدی
 series|n|سریال
 episode|n|قسمت
-season media|n|فصل سریال
 trailer|n|پیش‌نمایش فیلم
 subtitle|n|زیرنویس
 dubbed|adj|دوبله‌شده
 cast|n|بازیگران
 actor|n|بازیگر مرد
 actress|n|بازیگر زن
-director media|n|کارگردان
 producer|n|تهیه‌کننده
 screenplay|n|فیلمنامه
 script|n|متن
@@ -140,7 +138,7 @@ comedy|n|کمدی
 drama|n|درام
 horror|n|ترسناک
 romance|n|عاشقانه
-action movie|n|اکشن
+action movie|n|فیلم اکشن
 science fiction|n|علمی‌تخیلی
 fantasy|n|فانتزی
 musical|n|موزیکال
@@ -165,7 +163,6 @@ drums|n|درامز
 microphone|n|میکروفن
 stage|n|صحنه نمایش
 backstage|n|پشت صحنه
-ticket|n|بلیط سینما
 premiere|n|اکران نخست
 box office|n|گیشه
 streaming|n|پخش آنلاین
@@ -207,7 +204,6 @@ diversity|n|تنوع
 migration|n|مهاجرت
 urbanization|n|شهری‌شدن
 overpopulation|n|تراکم جمعیت
-social media society|n|شبکه‌های اجتماعی
 public opinion|n|افکار عمومی
 protest|n|اعتراض
 demonstration|n|تظاهرات

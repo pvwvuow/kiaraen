@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.8.0"
+        versionCode = 46
+        versionName = "0.10.32"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -107,6 +107,12 @@ abstract class PrepareKiaraWeb : DefaultTask() {
     @get:Input
     abstract val supabaseAnon: Property<String>
 
+    @get:Input
+    abstract val botUrl: Property<String>
+
+    @get:Input
+    abstract val duelUrl: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -135,10 +141,15 @@ abstract class PrepareKiaraWeb : DefaultTask() {
                 val replace = p["replace"]?.toString() ?: ""
                 val at = html.indexOf(find)
                 if (at < 0) {
-                    logger.warn("kiara web: hook '$name' not found in kiara-app.html (skipped)")
-                    continue
+                    // Fail closed: a skipped hook ships the raw prototype
+                    // (demo numbers, fake actions) in a green build.
+                    throw GradleException(
+                        "kiara web: hook '$name' not found in kiara-app.html — " +
+                            "update web/patches.json with the renamed markup",
+                    )
                 }
-                html = html.substring(0, at) + replace + html.substring(at + find.length)
+                html = if (p["all"] == true) html.replace(find, replace)
+                       else html.substring(0, at) + replace + html.substring(at + find.length)
             }
         }
 
@@ -172,25 +183,36 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             if (supabaseUrl.get().isNotBlank() && supabaseAnon.get().isNotBlank()) {
                 val esc: (String) -> String = { it.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"") }
                 append("window.KIARA_CFG={url:\"").append(esc(supabaseUrl.get()))
-                append("\",anon:\"").append(esc(supabaseAnon.get())).append("\"};")
+                append("\",anon:\"").append(esc(supabaseAnon.get()))
+                append("\",bot:\"").append(esc(botUrl.get())).append("\",duel:\"").append(esc(duelUrl.get())).append("\"};")
             }
             append("</script>\n")
             // dark theme class before first paint (no flash)
             append("<script>try{var d=localStorage.getItem('kiara.dark');")
             append("if(d!=='0'&&d!=='1')d=matchMedia('(prefers-color-scheme: dark)').matches?'1':'0';")
             append("if(d==='1')document.documentElement.classList.add('kdark')}catch(e){}</script>\n")
+            append("<meta name=\"color-scheme\" content=\"light dark\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-shell.css\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-dark.css\">\n")
+            append("<link rel=\"stylesheet\" href=\"kiara-home.css\">\n")
+            append("<link rel=\"stylesheet\" href=\"kiara-pages.css\">\n")
+            append("<link rel=\"stylesheet\" href=\"kiara-duel.css\">\n")
             append("<script src=\"kiara-fit.js\"></script>\n")
         }
         html = html.replaceFirst("</head>", head + "</head>")
-        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-live.js\"></script>\n"
+        val tail = "<script src=\"kiara-auth.js\"></script>\n<script src=\"kiara-curriculum.js\"></script>\n<script src=\"kiara-live.js\"></script>\n<script src=\"kiara-home.js\"></script>\n<script src=\"kiara-pages.js\"></script>\n<script src=\"kiara-duel.js\"></script>\n<script src=\"kiara-ads.js\"></script>\n"
         val end = html.lastIndexOf("</body>")
         html = if (end >= 0) html.substring(0, end) + tail + html.substring(end) else html + tail
         dest.resolve("index.html").writeText(html, Charsets.UTF_8)
-        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-fit.js", "kiara-auth.js", "kiara-live.js")) {
+        for (n in listOf("kiara-shell.css", "kiara-dark.css", "kiara-home.css", "kiara-pages.css", "kiara-duel.css", "kiara-mascot.webp", "kiara-head.png", "kiara-avatar-default.png", "kiara-fit.js", "kiara-auth.js", "kiara-curriculum.js", "kiara-live.js", "kiara-home.js", "kiara-pages.js", "kiara-duel.js", "kiara-ads.js", "privacy.html")) {
             val f = src.resolve(n)
-            if (f.isFile) f.copyTo(dest.resolve(n), overwrite = true)
+            if (!f.isFile) throw GradleException("kiara web: shell file '$n' missing from web/")
+            f.copyTo(dest.resolve(n), overwrite = true)
+        }
+        // soft 3D clay icons (kiara-home.js -> icons/clay-*.webp)
+        src.resolve("icons").listFiles()?.filter { it.isFile }?.forEach { f ->
+            val d = dest.resolve("icons"); d.mkdirs()
+            f.copyTo(d.resolve(f.name), overwrite = true)
         }
         logger.lifecycle("kiara web: ${html.length / 1024} KB page, ${names.size} media files")
     }
@@ -204,6 +226,15 @@ androidComponents {
             webDir.set(rootProject.layout.projectDirectory.dir("web"))
             supabaseUrl.set(projectProp("kiara.supabase.url") ?: "")
             supabaseAnon.set(projectProp("kiara.supabase.anonKey") ?: "")
+            // @kiaraENbot Worker (Telegram login/link + bot progress sync).
+            // Public URL, no secret: the Worker holds every credential.
+            botUrl.set(
+                projectProp("kiara.bot.url")
+                    ?: "https://kiara-vocab-bot.stagmusic4.workers.dev",
+            )
+            // Duel WebSocket endpoint (protocol v1, docs/duel-protocol-v1.md).
+            // Empty = derived client-side from botUrl (wss://…workers.dev/duel).
+            duelUrl.set(projectProp("kiara.duel.url") ?: "")
         }
         variant.sources.assets?.addGeneratedSourceDirectory(prep, PrepareKiaraWeb::outputDir)
     }
@@ -224,6 +255,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
@@ -233,7 +265,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
@@ -252,6 +283,7 @@ dependencies {
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.storage)
     implementation(libs.ktor.client.android)
+    implementation(libs.adivery.sdk)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -1,5 +1,8 @@
 name: Supabase Migrations
 
+permissions:
+  contents: read
+
 # Applies supabase/migrations/*.sql to the linked project, in filename order.
 # Runs on workflow_dispatch (manual) — flip `on: push` once you trust the loop.
 # Required secrets:

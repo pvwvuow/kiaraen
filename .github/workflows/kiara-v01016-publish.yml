@@ -1,0 +1,274 @@
+name: Kiara v0.10.16 publish
+on:
+  push:
+    branches: [feat/integration-v0.9]
+    paths: ['.github/workflows/kiara-v01016-publish.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/integration-v0.9
+          fetch-depth: 0
+      - name: Apply fullscreen + unit CTA + card swipe, bump v0.10.16
+        run: |
+          set -euxo pipefail
+          python3 - <<'PYEOF'
+          import pathlib
+          def edit(f,pairs):
+              p=pathlib.Path(f);s=p.read_text()
+              for a,b in pairs:
+                  if a not in s: raise SystemExit(f'PATCH MISS {f}: {a[:90]}')
+                  s=s.replace(a,b,1)
+              p.write_text(s);print('ok',f)
+
+          # 1 fullscreen status bar (Mohammad 2026-12-29): hidden, swipe from top reveals transiently
+          edit('app/src/main/java/com/kiaraen/app/MainActivity.kt',[
+           ("import com.kiaraen.app.web.KiaraWebHost",
+            "import androidx.core.view.WindowInsetsCompat\nimport androidx.core.view.WindowInsetsControllerCompat\nimport com.kiaraen.app.web.KiaraWebHost"),
+           ("        super.onCreate(savedInstanceState)",
+            "        super.onCreate(savedInstanceState)\n        hideStatusBar()"),
+           ("    override fun onNewIntent(intent: Intent) {",
+            """    /**
+               * Fullscreen (Mohammad 2026-12-29): the phone status bar (antenna,
+               * Wi-Fi, SIM) stays hidden; a swipe down from the top edge reveals
+               * it transiently over the app, then it hides itself again.
+               * Transient bars overlay, so the page layout never jumps.
+               */
+              private fun hideStatusBar() {
+                  WindowInsetsControllerCompat(window, window.decorView).apply {
+                      systemBarsBehavior =
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      hide(WindowInsetsCompat.Type.statusBars())
+                  }
+              }
+
+              override fun onWindowFocusChanged(hasFocus: Boolean) {
+                  super.onWindowFocusChanged(hasFocus)
+                  // Returning from the browser (OAuth) or a system dialog can
+                  // leave the bar shown; re-hide whenever we regain focus.
+                  if (hasFocus) hideStatusBar()
+              }
+
+              override fun onNewIntent(intent: Intent) {"""),
+          ])
+
+          edit('app/src/main/java/com/kiaraen/app/web/KiaraWebHost.kt',[
+           ("import androidx.core.view.WindowInsetsCompat",
+            "import androidx.core.view.WindowInsetsCompat\nimport androidx.core.view.WindowInsetsControllerCompat"),
+           ("""            navigationBarStyle = if (dark) SystemBarStyle.dark(bg) else SystemBarStyle.light(bg, bg),
+                  )""",
+            """            navigationBarStyle = if (dark) SystemBarStyle.dark(bg) else SystemBarStyle.light(bg, bg),
+                  )
+                  // Fullscreen stays: status bar hidden, swipe from top reveals it.
+                  WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
+                      systemBarsBehavior =
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      hide(WindowInsetsCompat.Type.statusBars())
+                  }"""),
+          ])
+
+          # 2 start-reading button: top of unit page, before the word list
+          edit('web/kiara-pages.js',[
+           ("""          '<span class="kp-pill">' + fa(read) + '/' + fa(entries.length) + ' لغت</span></div>' +
+                    entries.map(function (e) {""",
+            """          '<span class="kp-pill">' + fa(read) + '/' + fa(entries.length) + ' لغت</span></div>' +
+                    '<div class="kp-btnrow kp-unit-actions">' +
+                    '<button class="kp-btn" data-unit-start>' + clay('play') +
+                    (read === entries.length ? '📖 لغت‌به‌لغت' : 'شروع خواندن') + '</button>' +
+                    (read === entries.length
+                      ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
+                        '🎯 آزمون یونیت</button>' : '') +
+                    '</div>' +
+                    entries.map(function (e) {"""),
+           ("""          }).join('') +
+                    '<div class="kp-btnrow kp-unit-actions">' +
+                    '<button class="kp-btn" data-unit-start>' + clay('play') +
+                    (read === entries.length ? '📖 لغت‌به‌لغت' : 'شروع خواندن') + '</button>' +
+                    (read === entries.length
+                      ? '<button class="kp-btn alt" data-unit-test>' + clay('target') +
+                        '🎯 آزمون یونیت</button>' : '') +
+                    '</div>';""",
+            "          }).join('');"),
+          ])
+
+          # 3 card swipe: next card fully visible behind while dragging, revealed as thrown
+          edit('web/kiara-pages.js',[
+           ("""      function peek(dx) {
+                  if (!under) return;
+                  var ns = (window.KIARA && KIARA.learnNavState) ? KIARA.learnNavState() : null;
+                  var next = dx > 0;
+                  var ok = ns && !ns.done && (next ? ns.index < ns.total : ns.index > 0);
+                  var prog = Math.min(1, Math.abs(dx) / 140);
+                  under.style.opacity = ok ? String(.25 + prog * .75) : '0';
+                  under.style.transform = 'scale(' + (.94 + prog * .06) + ')';""",
+            """      function peek(dx) {
+                  if (!under) return;
+                  var ns = (window.KIARA && KIARA.learnNavState) ? KIARA.learnNavState() : null;
+                  var next = dx > 0;
+                  var ok = ns && !ns.done && (next ? ns.index < ns.total - 1 : ns.index > 0);
+                  var prog = Math.min(1, Math.abs(dx) / 140);
+                  /* the next card is really there behind the current one: full
+                     opacity from the first pixel, growing from the stacked rest
+                     pose to full size as the top card is thrown (Mohammad
+                     2026-12-29). No transition: it follows the finger. */
+                  under.style.transition = 'none';
+                  under.style.opacity = ok ? '1' : '0';
+                  under.style.transform = 'translateY(' + (10 - prog * 10) + 'px) scale(' +
+                    (.96 + prog * .04) + ')';"""),
+           ("      function peekOff() { if (under) { under.style.opacity = '0'; } }",
+            """      function peekOff() {
+                  if (!under) return;
+                  under.style.transition = '';
+                  if (el._sync) el._sync(); /* back to the stacked rest pose */
+                }"""),
+           ("        dragX = e.clientX; dragY = e.clientY; dragDx = 0;",
+            "        dragX = e.clientX; dragY = e.clientY; dragDx = 0; el._dragging = true;"),
+           ("""      function endDrag() {
+                  if (dragX == null) return;
+                  var dx = dragDx; dragX = null; dragDx = 0;
+                  cardEl.style.transition = 'transform .22s ease';
+                  cardEl.style.transform = '';
+                  peekOff();
+                  setTimeout(function () { cardEl.style.transition = ''; }, 240);
+                  if (Math.abs(dx) >= 55) {
+                    suppressFlip = true;
+                    if (dx > 0) goNext(); else goPrev();
+                  }
+                }""",
+            """      function endDrag() {
+                  if (dragX == null) return;
+                  var dx = dragDx; dragX = null; dragDx = 0; el._dragging = false;
+                  if (Math.abs(dx) >= 55) {
+                    /* throw the card out the way it was dragged; the card behind
+                       is already revealed, then the real next/prev takes its place */
+                    suppressFlip = true;
+                    var dir = dx > 0 ? 1 : -1;
+                    cardEl.style.transition = 'transform .18s ease-in';
+                    cardEl.style.transform = 'translateX(' + (dir * 115) + '%) rotate(' +
+                      (dir * 10) + 'deg)';
+                    setTimeout(function () {
+                      cardEl.style.transition = 'none';
+                      cardEl.style.transform = '';
+                      if (dir > 0) goNext(); else goPrev();
+                      peekOff();
+                      requestAnimationFrame(function () { cardEl.style.transition = ''; });
+                    }, 185);
+                  } else {
+                    cardEl.style.transition = 'transform .22s ease';
+                    cardEl.style.transform = '';
+                    peekOff();
+                    setTimeout(function () { cardEl.style.transition = ''; }, 240);
+                  }
+                }"""),
+           ("""      var under=$('[data-under]',el);
+                if(under&&o.nav&&window.KIARA&&KIARA.learnNavState){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+                  under.style.opacity=(hasNext||hasPrev)?'.55':'0';""",
+            """      var under=$('[data-under]',el);
+                if(under&&o.nav&&window.KIARA&&KIARA.learnNavState&&!el._dragging){var ns2=KIARA.learnNavState();var hasNext=!ns2.done&&ns2.index<ns2.total-1;var hasPrev=ns2.index>0;
+                  under.style.opacity=(hasNext||hasPrev)?'1':'0';"""),
+           ("var FALLBACK_VERSION = '0.10.15';","var FALLBACK_VERSION = '0.10.16';"),
+          ])
+
+          edit('web/kiara-pages.css',[
+           (""".kp-unit-actions{position:sticky;bottom:92px;z-index:20;margin-top:18px;
+            padding:12px 0 4px;background:linear-gradient(to top,var(--kp-bg) 88%,transparent)}""",
+            """/* start-reading sits at the TOP of the unit page, above the word list
+             (Mohammad 2026-12-29: sticky-at-the-end covered rows, wrong place) */
+          .kp-unit-actions{margin:2px 0 16px}"""),
+          ])
+
+          edit('app/build.gradle.kts',[
+           ('versionCode = 29','versionCode = 30'),
+           ('versionName = "0.10.15"','versionName = "0.10.16"'),
+          ])
+          for f in ['web/kiara-app.html','web/kiara-auth.js']:
+              p=pathlib.Path(f);s=p.read_text()
+              assert '0.10.15' in s, f
+              p.write_text(s.replace('0.10.15','0.10.16').replace('۰.۱۰.۱۵','۰.۱۰.۱۶'))
+              print('ok',f)
+          edit('scripts/web/test_live.js',[
+           ("'29', 'gradle versionCode 29'","'30', 'gradle versionCode 30'"),
+          ])
+          print('patch ok')
+          PYEOF
+          grep -nE 'versionCode|versionName' app/build.gradle.kts
+          grep -q 'versionName = "0.10.16"' app/build.gradle.kts
+          grep -q 'versionCode = 30' app/build.gradle.kts
+          grep -q 'BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE' app/src/main/java/com/kiaraen/app/MainActivity.kt
+          printf '# Kiara v0.10.16\n\nFullscreen: status bar hidden, swipe from top reveals it transiently. Start-reading button at the top of the unit page. Card swipe: next card visible behind while dragging, revealed as the card is thrown. Signed minified release.\n' > docs/releases/v0.10.16.md
+          git status --porcelain
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Web tests
+        run: |
+          set -euxo pipefail
+          node scripts/web/test_live.js
+          node scripts/web/test_auth.mjs
+          node scripts/web/test_structure_parity.mjs
+          node scripts/web/test_curriculum.mjs
+      - name: Unit tests
+        timeout-minutes: 15
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: gradle :app:testDebugUnitTest --no-daemon
+      - name: Signed release build
+        timeout-minutes: 25
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KIARA_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KIARA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KIARA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KIARA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euxo pipefail
+          test -n "$KIARA_KEYSTORE_BASE64"
+          echo "$KIARA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kiara.keystore"
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon -Pkiara.signing.storeFile="$RUNNER_TEMP/kiara.keystore" -Pkiara.signing.storePassword="$KIARA_KEYSTORE_PASSWORD" -Pkiara.signing.keyAlias="$KIARA_KEY_ALIAS" -Pkiara.signing.keyPassword="$KIARA_KEY_PASSWORD" -Pkiara.supabase.url="$SUPABASE_URL" -Pkiara.supabase.anonKey="$SUPABASE_ANON_KEY"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/kiaraen-v0.10.16-vc30.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/kiaraen-v0.10.16-vc30.aab
+          ls -lh dist/
+      - name: Verify APK icon/size/signature
+        run: |
+          set -euxo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
+          AAPT=$(find "$SDK/build-tools" -name aapt2 -type f | sort | tail -1)
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort | tail -1)
+          "$AAPT" dump badging dist/kiaraen-v0.10.16-vc30.apk > /tmp/badging.txt
+          grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
+          grep -q "versionName='0.10.16'" /tmp/badging.txt
+          grep -q "versionCode='30'" /tmp/badging.txt
+          grep -q "application-icon" /tmp/badging.txt
+          "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.16-vc30.apk | tee -a /tmp/verify.txt
+          unzip -l dist/kiaraen-v0.10.16-vc30.apk | grep -iE 'ic_launcher' | tee -a /tmp/verify.txt
+          ls -l dist/* | tee -a /tmp/verify.txt
+          SIZE=$(stat -c%s dist/kiaraen-v0.10.16-vc30.apk); echo "APK_BYTES=$SIZE" | tee -a /tmp/verify.txt
+          test "$SIZE" -lt 20000000
+      - name: Commit source
+        run: |
+          set -euxo pipefail
+          git checkout HEAD -- .github/workflows; git clean -fd .github/workflows
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A; git status --porcelain
+          if ! git diff --cached --quiet; then git commit -m 'Kiara v0.10.16: fullscreen status bar, unit CTA top, card swipe peek (versionCode 30)'; git push origin HEAD:feat/integration-v0.9; fi
+      - name: Publish release
+        run: |
+          set -euxo pipefail
+          { echo 'Kiara v0.10.16 (versionCode 30) — fullscreen, unit CTA, card swipe.'; echo; echo '- Fullscreen: status bar hidden, swipe from top reveals it transiently'; echo '- شروع خواندن at the top of the unit page, above the word list'; echo '- Card swipe: next card visible behind while dragging, revealed as the card is thrown'; echo; echo 'Verification:'; echo '```'; cat /tmp/verify.txt; echo '```'; } > /tmp/notes.md
+          gh release create v0.10.16 dist/kiaraen-v0.10.16-vc30.apk dist/kiaraen-v0.10.16-vc30.aab --target feat/integration-v0.9 --title 'Kiara v0.10.16' --notes-file /tmp/notes.md --latest
+          gh release view v0.10.16

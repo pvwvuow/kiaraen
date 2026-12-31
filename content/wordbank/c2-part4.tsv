@@ -19,7 +19,6 @@ auspicious|adj|فال نیک
 belligerent|adj|جنگ‌جو
 bibulous|adj|می‌گسار
 bombastic|adj|پرطنین متورم
-bucolic rare|adj|روستایی باغی
 cacophony|n|نافهم‌آوایی
 camaraderie|n|رفیق‌بازی
 chicanery|n|حقه‌بازی
@@ -58,7 +57,6 @@ byzantine|adj|بسیار پیچیده
 calamitous|adj|فاجعه‌بار
 circumlocution|n|حاشیه‌روی
 cohesive|adj|چسبیده و منسجم
-commensurate rare|adj|تناسب‌دار
 convivial|adj|مهمان‌دوست
 corrosive|adj|خورنده
 deleterious|adj|زیان‌رسان
@@ -125,36 +123,35 @@ argue the toss|expr|بی‌فایده بحث کردن
 away with the fairies|expr|در دنیای خودش بودن
 bark up the wrong tree|expr|اشتباه محض کردن
 below the belt|expr|بی‌انصافانه
-blow hot and cold|expr|سرد و گرم کردن
+blow hot and cold|expr|مدام نظر عوض کردن
 burn your boats|expr|راه بازگشت را سوزاندن
 carve a niche|expr|جایگاهی پیدا کردن
 cross the Rubicon|expr|مرز بی‌بازگشت گذشتن
-die is cast|expr|تاس انداخته شد
+die is cast|expr|کار از کار گذشته است
 eat humble pie|expr|تحقیرشده عذرخواهی کردن
-fly in the ointment|expr|مشت‌خار
+fly in the ointment|expr|عامل کوچک خراب‌کننده
 get a second wind|expr|نفس تازه گرفتن
 grasp the nettle|expr|با شجاعت مشکل را گرفتن
-have your cake and eat it|expr|هر دو دنیا را خواستن
+have your cake and eat it|expr|هم خدا را خواستن هم خرما را
 hit the ground running|expr|پرقدرت شروع کردن
 in the doldrums|expr|در حال رکود
-kick the bucket|expr|پایکوبیدن به دنیا
-let sleeping dogs|expr|چراغی که به خانه رواست
+kick the bucket|expr|مردن
 make a long story short|expr|خلاصه کردن
 no strings attached|expr|بدون شرط
 old chestnut|expr|جک تکراری
-out of the frying pan|expr|از بد به بدتر
-put the cart before the horse|expr|ارابه را جلو اسب بستن
-red herring|expr|شاخه گمراه‌کننده
+out of the frying pan into the fire|expr|از بد به بدتر
+put the cart before the horse|expr|کار را وارونه انجام دادن
+red herring|expr|سرنخ گمراه‌کننده
 rest on your laurels|expr|به افتخارات تکیه کردن
 salt of the earth|expr|آدم درست‌وحسابی
 skate on thin ice|expr|خطرناک عمل کردن
 smell a rat|expr|بو بردن
 take the bull by the horns|expr|با جرأت دست‌به‌کار شدن
 throw caution to the wind|expr|احتیاط را دور انداختن
-too many cooks|expr|دو آشپز در یک آشپزخانه
+too many cooks spoil the broth|expr|آشپز که دوتا شد آش یا شور می‌شود یا بی‌نمک
 turn the tables|expr|وضعیت را برگرداندن
 under a cloud|expr|تحت شبهه
-wait for the other shoe|expr|انتظار بقیه ماجرا را کشیدن
+wait for the other shoe to drop|expr|انتظار بقیهٔ ماجرا را کشیدن
 your guess is as good as mine|expr|من هم نمی‌دانم
 #press2|واژگان رسانه‌ای|headphones|1
 news aggregator|n|گردآورنده خبر
@@ -187,7 +184,7 @@ correction notice|n|اعلان تصحیح
 libel|n|افترای نوشتاری
 slander|n|افترای گفتاری
 defamation|n|توهین و افترا
-#law2|اصطلاحات حقوقی|a-coin|16
+#law2|اصطلاحات حقوقی|a-coin|
 admissible|adj|قابل استناد
 inadmissible|adj|غیرقابل استناد
 burden of proof|n|بار اثبات
@@ -220,8 +217,7 @@ bail hearing|n|جلسه تعیین وثیقه
 sentencing hearing|n|جلسه تعیین کیفر
 pleading|n|لایحه دفاعیه
 motion|n|درخواست قضایی
-affidavit sworn|n|گواهی سوگند
-deposition testimony|n|شهادت کتبی
+sworn affidavit|n|گواهی سوگندخورده
 cross-examination|n|بازپرسی متقابل
 #tech2|فناوری پیشرفته بیشتر|a-eye|10
 quantum tunneling|n|تونل‌زنی کوانتومی

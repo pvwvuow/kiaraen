@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ system splash: yellow + Kiara head, NO white disc
+     (Mohammad 2026-12-29). splash_head is khead on the same yellow, so
+     the system's circular mask is invisible against the background. -->
+<resources>
+    <style name="Theme.Kiaraen" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFECE01</item>
+        <item name="android:navigationBarColor">#FFFECE01</item>
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:windowSplashScreenBackground">#FFFECE01</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_head</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFECE01</item>
+    </style>
+</resources>

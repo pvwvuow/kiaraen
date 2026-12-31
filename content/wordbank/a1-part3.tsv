@@ -4,7 +4,6 @@ pet|n|حیوان خانگی
 dog|n|سگ
 cat|n|گربه
 bird|n|پرنده
-fish animal|n|ماهی
 horse|n|اسب
 cow|n|گاو
 sheep|n|گوسفند
@@ -14,7 +13,7 @@ duck|n|اردک
 hen|n|مرغ
 rooster|n|خروس
 rabbit|n|خرگوش
-mouse|n|موش
+mouse|n|موش؛ ماوس
 rat|n|موش صحرایی
 squirrel|n|سنجاب
 deer|n|آهو
@@ -120,7 +119,7 @@ van|n|ون
 subway|n|مترو
 helicopter|n|هلیکوپتر
 traffic|n|ترافیک
-jam traffic|n|بسته‌شدن راه
+traffic jam|n|راه‌بندان
 drive|v|رانندگی کردن
 ride|v|سوار شدن
 fly|v|پرواز کردن
@@ -192,7 +191,6 @@ cotton|n|پنبه
 wool|n|پشم
 leather|n|چرم
 silk|n|ابریشم
-size clothes|n|سایز
 wear|v|پوشیدن
 put on|v|پوشیدن
 take off|v|درآوردن
@@ -218,11 +216,11 @@ sell|v|فروختن
 spend|v|خرج کردن
 money|n|پول
 coin|n|سکه
-bill|n|اسکناس
+bill|n|اسکناس؛ صورت‌حساب؛ لایحه
 cash|n|نقد
 credit card|n|کارت اعتباری
 receipt|n|رسید
-bag shopping|n|کیف خرید
+shopping bag|n|کیف خرید
 brand|n|برند
 fashion|n|مد
 style|n|سبک

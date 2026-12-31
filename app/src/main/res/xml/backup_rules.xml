@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower (fullBackupContent). Guest progress (Room/DataStore)
+     may back up; auth material must not: the native Supabase session lives in
+     the kiara_session SharedPreferences and the web UI session in WebView
+     DOM storage under app_webview/. The web-state mirror (and its .tmp
+     twin, same contents mid-write) and the stale recovery-pending flag
+     stay on this device too. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="kiara_session.xml" />
+    <exclude domain="root" path="app_webview/" />
+    <exclude domain="file" path="last_crash.txt" />
+    <exclude domain="file" path="kiara-web-state.json" />
+    <exclude domain="file" path="kiara-web-state.json.tmp" />
+    <exclude domain="sharedpref" path="kiara_recovery.xml" />
+</full-backup-content>

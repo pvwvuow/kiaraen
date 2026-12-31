@@ -18,7 +18,7 @@ feed the pet|expr|به حیوان غذا دادن
 take out trash|expr|زباله بیرون بردن
 lock the door|expr|در را قفل کردن
 turn the lights off|expr|چراغ‌ها را خاموش کردن
-check email|expr|ایمیل چک کردن
+check email|expr|ایمیل را بررسی کردن
 charge phone|v|گوشی شارژ کردن
 set the alarm|expr|زنگ ساعت تنظیم کردن
 grocery shopping|n|خرید خواروبار
@@ -28,7 +28,7 @@ clear the table|expr|سفره جمع کردن
 walk the dog|expr|سگ را پیاده بردن
 take a nap|expr|چرت زدن
 go to bed|expr|به رختخواب رفتن
-fall in line|expr|صف کشیدن
+fall in line|expr|به صف شدن؛ مطیع شدن
 #hobby|سرگرمی و تفریح|g-star|12
 hobby|n|سرگرمی
 free time|n|وقت آزاد
@@ -60,10 +60,9 @@ bonfire|n|آتش‌بازی بزرگ
 stargazing|n|رصد ستاره‌ها
 birdwatching|n|پرنده‌نگری
 photography|n|عکاسی
-painting hobby|n|نقاشی تفننی
 drawing|n|طراحی
 scrapbooking|n|دفتر خاطرات تزئینی
-collecting stamps|n|تمبرجمع‌آوری
+collecting stamps|n|جمع‌آوری تمبر
 antiques|n|عتیقه‌جات
 vinyl records|n|صفحه گرامافون
 karaoke|n|کاراوکه
@@ -76,7 +75,7 @@ deposit|n|ودیعه
 withdraw|v|برداشت پول
 ATM|n|خودپرداز
 teller|n|تحویل‌دار بانک
-branch bank|n|شعبه بانک
+bank branch|n|شعبهٔ بانک
 transfer|v|حواله کردن
 transaction|n|تراکنش
 statement|n|صورت‌حساب بانکی
@@ -90,8 +89,8 @@ online banking|n|بانکداری اینترنتی
 bank card|n|کارت بانکی
 PIN code|n|رمز کارت
 signature|n|امضا
-check book|n|دفترچه چک
-safe deposit|n|صندوق امانات
+checkbook|n|دفترچه چک
+safe deposit box|n|صندوق امانات
 loan application|n|درخواست وام
 credit score|n|رتبه اعتباری
 mortgage payment|n|قسط وام مسکن
@@ -100,7 +99,7 @@ financial advisor|n|مشاور مالی
 #travel2|مقاصد گردشگری|globe|4
 tourist spot|n|جای دیدنی
 scenic route|n|جاده دیدنی
-lookout point|n|نقطه دید
+lookout point|n|چشم‌اندازگاه
 observation deck|n|سکوی بازدید
 botanical garden|n|باغ گیاه‌شناسی
 aquarium|n|آکواریوم
@@ -109,10 +108,10 @@ amusement park|n|شهربازی
 roller coaster|n|قطار هوایی
 ferris wheel|n|چرخ‌وفلک
 water park|n|پارک آبی
-ski resort|n|پیست اسکی
+ski resort|n|تفرجگاه اسکی
 hot spring|n|چشمه آب گرم
 nature trail|n|مسیر طبیعت
-cave tour|n|بازدید غار
+cave tour|n|بازدید از غار
 historic site|n|مکان تاریخی
 old town|n|بافت تاریخی
 city tour|n|گشت شهری
@@ -126,14 +125,14 @@ entry stamp|n|مهر ورود
 border crossing|n|گذرگاه مرزی
 customs declaration|n|اظهارنامه گمرکی
 duty-free|adj|معاف از مالیات
-local market visit|n|بازدید بازار محلی
+local market|n|بازار محلی
 handicrafts|n|صنایع دستی
 local festival|n|جشنواره محلی
 cultural show|n|نمایش فرهنگی
 traditional music|n|موسیقی سنتی
 regional food|n|غذای منطقه‌ای
 travel blog|n|وبلاگ سفر
-review site|n|سایت نظرات
-hostel dorm|n|اتاق خوابگاهی
+review site|n|سایت نقد و بررسی
+hostel dorm|n|خوابگاه هاستل
 homestay|n|اقامتگاه بومی
 guest house|n|مهمان‌پذیر

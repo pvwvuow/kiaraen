@@ -30,6 +30,7 @@ class KiaraApplication : Application(), Configuration.Provider {
         super.onCreate()
         // session storage needs the app context BEFORE any client access
         com.kiaraen.app.data.remote.SupabaseProvider.init(this)
+        com.kiaraen.app.core.Ads.init(this)
         // bundled content pack → the app is fully usable offline from first launch
         appScope.launch {
             runCatching { container.bootstrap() }

@@ -1,0 +1,87 @@
+name: Kiara v0.10.12 publish
+on:
+  push:
+    branches: [feat/integration-v0.9]
+    paths: ['.github/workflows/kiara-v01012-publish.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/integration-v0.9
+          fetch-depth: 0
+      - name: Download and apply changed files
+        run: |
+          set -euxo pipefail
+          RID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.tag_name=="v0.10.12")][0].id')
+          echo "RID=$RID" >> "$GITHUB_ENV"
+          AID=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RID/assets" --jq '[.[]|select(.name=="kiara-v01012-changed.zip")][0].id')
+          test -n "$RID" -a "$RID" != null -a -n "$AID" -a "$AID" != null
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$AID" > /tmp/changed.zip
+          ls -l /tmp/changed.zip
+          unzip -l /tmp/changed.zip | head -100
+          mkdir -p /tmp/extract && unzip -o -q /tmp/changed.zip -d /tmp/extract
+          BG=$(find /tmp/extract -maxdepth 4 -path '*/app/build.gradle.kts' | head -1)
+          if [ -n "$BG" ]; then ROOT=$(dirname "$(dirname "$BG")"); else ROOT=/tmp/extract; fi
+          echo "ROOT=$ROOT"
+          cp -a "$ROOT"/. ./
+          grep -nE 'versionCode|versionName' app/build.gradle.kts
+          grep -q '0.10.12' app/build.gradle.kts
+          git status --porcelain
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Test and build APK
+        run: |
+          set -euxo pipefail
+          chmod +x gradlew
+          yes | sdkmanager --licenses >/dev/null || true
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          test -n "$APK"
+          cp "$APK" /tmp/Kiara-v0.10.12.apk
+          ls -l /tmp/Kiara-v0.10.12.apk
+      - name: Verify APK version and icon
+        run: |
+          set -euxo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}; echo SDK=$SDK; AAPT=$(find "$SDK/build-tools" -name aapt2 -type f 2>/dev/null | sort | tail -1); echo AAPT=$AAPT; test -x "$AAPT"
+          "$AAPT" dump badging /tmp/Kiara-v0.10.12.apk > /tmp/badging.txt
+          grep -E "^package:|application-label:|application-icon" /tmp/badging.txt | tee /tmp/verify.txt
+          grep -q "versionName='0.10.12'" /tmp/badging.txt
+          unzip -l /tmp/Kiara-v0.10.12.apk | grep -iE 'ic_launcher|mipmap|icon' | head -30 | tee -a /tmp/verify.txt || true
+          ls -l /tmp/Kiara-v0.10.12.apk | tee -a /tmp/verify.txt
+      - name: Commit source to branch
+        run: |
+          set -euxo pipefail
+          git checkout HEAD -- .github/workflows; git clean -fd .github/workflows
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --porcelain
+          if ! git diff --cached --quiet; then
+            git commit -m 'Kiara v0.10.12'
+            git push origin HEAD:feat/integration-v0.9
+          fi
+          git rev-parse HEAD
+      - name: Publish release with APK
+        run: |
+          set -euxo pipefail
+          {
+            echo 'Kiara v0.10.12'
+            echo
+            echo 'APK verification:'
+            echo '```'
+            cat /tmp/verify.txt
+            echo '```'
+          } > /tmp/notes.md
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$RID" || true
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.10.12" || true
+          gh release create v0.10.12 /tmp/Kiara-v0.10.12.apk --target feat/integration-v0.9 --title 'Kiara v0.10.12' --notes-file /tmp/notes.md --latest
+          gh release view v0.10.12

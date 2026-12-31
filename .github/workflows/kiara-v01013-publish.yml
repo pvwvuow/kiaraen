@@ -1,0 +1,117 @@
+name: Kiara v0.10.13 publish
+on:
+  push:
+    branches: [feat/integration-v0.9]
+    paths: ['.github/workflows/kiara-v01013-publish.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/integration-v0.9
+          fetch-depth: 0
+      - name: Analyse APK size growth v0.10.11 vs v0.10.12
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/old /tmp/new
+          gh release download v0.10.11 --pattern '*.apk' --dir /tmp/old
+          gh release download v0.10.12 --pattern '*.apk' --dir /tmp/new
+          ls -l /tmp/old/*.apk /tmp/new/*.apk | tee /tmp/size-analysis.txt
+          python3 - <<'PY' | tee -a /tmp/size-analysis.txt
+          import zipfile, glob, collections, os
+          for label, pat in [('v0.10.11','/tmp/old/*.apk'),('v0.10.12','/tmp/new/*.apk')]:
+              p=glob.glob(pat)[0]; z=zipfile.ZipFile(p)
+              print(label, os.path.basename(p), os.path.getsize(p))
+              groups=collections.Counter(); raw=collections.Counter()
+              for i in z.infolist():
+                  g=i.filename.split('/')[0] if '/' in i.filename else '(root)'
+                  if i.filename.endswith('.dex'): g='dex'
+                  groups[g]+=i.compress_size; raw[g]+=i.file_size
+              for g,c in groups.most_common():
+                  print(f'  group {g}: compressed={c} raw={raw[g]}')
+              for i in sorted(z.infolist(), key=lambda x:-x.compress_size)[:20]:
+                  print(f'  top {i.compress_size} raw={i.file_size} method={i.compress_type} {i.filename}')
+          PY
+          cat /tmp/size-analysis.txt
+      - name: Bump to v0.10.13
+        run: |
+          set -euxo pipefail
+          grep -rl '0.10.12' --exclude-dir=.git --exclude-dir=.github . | grep -v 'docs/releases/v0.10.12.md' | tee /tmp/bump-files.txt
+          xargs -a /tmp/bump-files.txt sed -i 's/0\.10\.12/0.10.13/g'
+          sed -i -E 's/versionCode = 26/versionCode = 27/' app/build.gradle.kts
+          grep -nE 'versionCode|versionName' app/build.gradle.kts
+          grep -q 'versionName = "0.10.13"' app/build.gradle.kts
+          grep -q 'versionCode = 27' app/build.gradle.kts
+          printf '# Kiara v0.10.13\n\nSigned, minified release build. Supersedes the oversized debug-signed v0.10.12 APK (32.7 MB) with a normal release APK. Includes all v0.10.12 changes.\n' > docs/releases/v0.10.13.md
+          git status --porcelain
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Web tests
+        run: |
+          set -euxo pipefail
+          ls -R scripts web 2>/dev/null | head -100; for t in $(find scripts web -name 'test-*.mjs' 2>/dev/null | sort); do echo "== $t"; node "$t"; done
+      - name: Unit tests
+        timeout-minutes: 15
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: gradle :app:testDebugUnitTest --no-daemon
+      - name: Signed release build
+        timeout-minutes: 25
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KIARA_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KIARA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KIARA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KIARA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euxo pipefail
+          test -n "$KIARA_KEYSTORE_BASE64"
+          echo "$KIARA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kiara.keystore"
+          export KIARA_KEYSTORE_PATH="$RUNNER_TEMP/kiara.keystore"
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon -Pkiara.signing.storeFile="$KIARA_KEYSTORE_PATH" -Pkiara.signing.storePassword="$KIARA_KEYSTORE_PASSWORD" -Pkiara.signing.keyAlias="$KIARA_KEY_ALIAS" -Pkiara.signing.keyPassword="$KIARA_KEY_PASSWORD" -Pkiara.supabase.url="$SUPABASE_URL" -Pkiara.supabase.anonKey="$SUPABASE_ANON_KEY"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/kiaraen-v0.10.13-vc27.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/kiaraen-v0.10.13-vc27.aab
+          ls -lh dist/
+      - name: Verify APK
+        run: |
+          set -euxo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
+          AAPT=$(find "$SDK/build-tools" -name aapt2 -type f | sort | tail -1)
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort | tail -1)
+          "$AAPT" dump badging dist/kiaraen-v0.10.13-vc27.apk > /tmp/badging.txt
+          grep -E "^package:|application-label:|application-icon|debuggable" /tmp/badging.txt | tee /tmp/verify.txt
+          grep -q "versionName='0.10.13'" /tmp/badging.txt
+          grep -q "versionCode='27'" /tmp/badging.txt
+          "$APKSIGNER" verify --print-certs dist/kiaraen-v0.10.13-vc27.apk | tee -a /tmp/verify.txt
+          unzip -l dist/kiaraen-v0.10.13-vc27.apk | grep -iE 'ic_launcher|mipmap|icon' | head -20 | tee -a /tmp/verify.txt || true
+          ls -l dist/* | tee -a /tmp/verify.txt
+          SIZE=$(stat -c%s dist/kiaraen-v0.10.13-vc27.apk); echo "APK_BYTES=$SIZE"
+          test "$SIZE" -lt 20000000
+      - name: Commit source
+        run: |
+          set -euxo pipefail
+          git checkout HEAD -- .github/workflows; git clean -fd .github/workflows
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A; git status --porcelain
+          if ! git diff --cached --quiet; then git commit -m 'Kiara v0.10.13: signed minified release build (versionCode 27)'; git push origin HEAD:feat/integration-v0.9; fi
+      - name: Publish release
+        run: |
+          set -euxo pipefail
+          { echo 'Kiara v0.10.13 (versionCode 27) — signed, minified release build.'; echo; echo 'Supersedes v0.10.12, which was accidentally a debug-signed, unminified APK (32.7 MB). This release restores the normal signed release build and includes all v0.10.12 changes.'; echo; echo 'Size analysis (v0.10.11 vs v0.10.12):'; echo '```'; cat /tmp/size-analysis.txt; echo '```'; echo; echo 'Verification:'; echo '```'; cat /tmp/verify.txt; echo '```'; } > /tmp/notes.md
+          gh release create v0.10.13 dist/kiaraen-v0.10.13-vc27.apk dist/kiaraen-v0.10.13-vc27.aab --target feat/integration-v0.9 --title 'Kiara v0.10.13' --notes-file /tmp/notes.md --latest
+          gh release view v0.10.13

@@ -57,4 +57,45 @@ class StreakCalculatorTest {
         assertEquals(3, s.current)
         assertEquals(3, s.longest)
     }
+
+    @Test
+    fun `pulled streak extends by local today and survives the next recompute`() {
+        // pulled 20 ending yesterday, first local activity today → 21
+        assertEquals(
+            21,
+            StreakCalculator.currentWithAnchor(20, today - 1, setOf(today), today),
+        )
+        // recompute again the same day: anchor is now today, local run
+        // is 1 — the extended streak must not collapse back to 1
+        assertEquals(
+            21,
+            StreakCalculator.currentWithAnchor(21, today, setOf(today), today),
+        )
+        // pulled 20 ending today, local log only knows today → 20
+        assertEquals(
+            20,
+            StreakCalculator.currentWithAnchor(20, today, setOf(today), today),
+        )
+        // anchor alive yesterday, nothing local yet today → still 20
+        assertEquals(
+            20,
+            StreakCalculator.currentWithAnchor(20, today - 1, emptySet(), today),
+        )
+    }
+
+    @Test
+    fun `dead anchor never resurrects a streak`() {
+        assertEquals(
+            1,
+            StreakCalculator.currentWithAnchor(20, today - 2, setOf(today), today),
+        )
+        assertEquals(
+            0,
+            StreakCalculator.currentWithAnchor(20, today - 5, emptySet(), today),
+        )
+        assertEquals(
+            2,
+            StreakCalculator.currentWithAnchor(0, null, setOf(today - 1, today), today),
+        )
+    }
 }

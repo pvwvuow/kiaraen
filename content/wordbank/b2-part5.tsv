@@ -26,7 +26,6 @@ analytical chemistry|n|شیمی تجزیه
 thermodynamic|adj|گرم‌سنجی‌وار
 kinetic energy|n|انرژی جنبشی
 potential energy|n|انرژی پتانسیل
-momentum physics|n|تکانه
 #art|هنر و ادبیات|g-star|1
 impressionism|n|درون‌نگاری نقاشی
 cubism|n|مکعب‌گرایی
@@ -34,7 +33,6 @@ surrealism|n|فراواقع‌گرایی
 expressionism|n|هیجان‌نمایی
 minimalism|n|مینیمالیسم هنری
 renaissance|n|رنسانس
-baroque art|n|باروک هنری
 avant-garde|adj|پیش‌رو هنری
 #env|محیط‌زیست و اقلیم|globe|11
 tipping point|n|نقطه بی‌بازگشت
@@ -50,7 +48,7 @@ human trafficking|n|قاچاق انسان
 drug trafficking|n|قاچاق مواد
 money trail|n|رد پول
 forensic evidence|n|ادله جنایی
-#mkt|بازاریابی و رسانه|headphones|1
+#mkt|بازاریابی و رسانه|headphones|2
 guerrilla marketing|n|بازاریابی چریکی
 viral marketing|n|بازاریابی وایرالی
 word-of-mouth|n|تبلیغ دهان‌به‌دهان
@@ -78,7 +76,7 @@ research ethics|n|اخلاق پژوهش
 capstone project|n|پروژه پایانی
 independent study|n|مطالعه مستقل
 #mind|ذهن و روان|g-gift|14
-cognitive behavioral|adj|شناختی رفتاری
+cognitive behavioral therapy|n|درمان شناختی‌رفتاری
 emotional intelligence|n|هوش هیجانی
 social intelligence|n|هوش اجتماعی
 emotional regulation|n|تنظیم هیجان

@@ -1,10 +1,9 @@
 #health|سلامت و پزشکی|g-heart|8
-appointment doctor|n|وقت پزشک
+doctor's appointment|n|وقت پزشک
 waiting room|n|اتاق انتظار
 medical history|n|سابقه پزشکی
 insurance|n|بیمه
 health insurance|n|بیمه درمان
-clinic|n|کلینیک
 surgeon|n|جراح
 pediatrician|n|پزشک کودکان
 cardiologist|n|متخصص قلب
@@ -50,7 +49,7 @@ balanced meal|n|وعده متعادل
 #edu|آموزش و دانشگاه|a-wotd|9
 tutorial|n|کلاس رفع اشکال
 debate|n|مناظره
-presentation skill|n|مهارت ارائه
+presentation skills|n|مهارت ارائه
 public speaking|n|سخنرانی عمومی
 critical thinking|n|تفکر انتقادی
 problem-solving|n|حل مسئله
@@ -71,7 +70,7 @@ academic year|n|سال تحصیلی
 midterm|n|میان‌ترم
 final exam|n|امتحان پایان‌ترم
 oral exam|n|آزمون شفاهی
-multiple choice|n|تستی
+multiple choice|n|چندگزینه‌ای
 essay question|n|سوال تشریحی
 GPA|n|معدل
 transcript|n|ریزنمرات
@@ -98,7 +97,6 @@ firewall|n|دیوار آتش
 malware|n|بدافزار
 phishing|n|فیشینگ
 spam|n|هرزنامه
-cookie|n|کوکی
 cache|n|حافظه پنهان
 algorithm|n|الگوریتم
 artificial intelligence|n|هوش مصنوعی
@@ -122,7 +120,7 @@ cryptocurrency|n|رمزارز
 blockchain|n|زنجیره بلوکی
 app store|n|فروشگاه اپلیکیشن
 operating system|n|سیستم‌عامل
-software update|n|به‌روزرسانی
+software update|n|به‌روزرسانی نرم‌افزار
 backup|n|پشتیبان‌گیری
 restore|v|بازیابی کردن
 debug|v|اشکال‌زدایی کردن

@@ -4,25 +4,23 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -36,46 +34,53 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiaraen.app.R
 import com.kiaraen.app.data.local.CollectionEntity
+import com.kiaraen.app.data.local.normalizeFaText
+import com.kiaraen.app.data.local.normalizeSearchQuery
 import com.kiaraen.app.ui.common.LocalAppContainer
 import com.kiaraen.app.ui.common.rememberUserId
-import com.kiaraen.app.ui.home.ChevronIcon
-import com.kiaraen.app.ui.kiara.KiaraDivider
+import com.kiaraen.app.ui.kiara.ClayIcon
+import com.kiaraen.app.ui.kiara.EmptyStage
 import com.kiaraen.app.ui.kiara.KiaraLogotype
+import com.kiaraen.app.ui.kiara.KickerPill
+import com.kiaraen.app.ui.kiara.StageSection
+import com.kiaraen.app.ui.kiara.SunnyHeader
 import com.kiaraen.app.ui.kiara.faNum
+import com.kiaraen.app.ui.kiara.stageBackground
+import com.kiaraen.app.ui.kiara.stageColumn
+import com.kiaraen.app.ui.theme.Baloo
+import com.kiaraen.app.ui.theme.CardShadow
 import com.kiaraen.app.ui.theme.Cream
 import com.kiaraen.app.ui.theme.Gold
+import com.kiaraen.app.ui.theme.GoldDark
+import com.kiaraen.app.ui.theme.GoldLight
 import com.kiaraen.app.ui.theme.Ink
 import com.kiaraen.app.ui.theme.Line
 import com.kiaraen.app.ui.theme.Muted
+import com.kiaraen.app.ui.theme.OnGold
+import com.kiaraen.app.ui.theme.TrackBrown
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
-
-private val PanelCream = Color(0xFFFAF9F6)
-private val GoldGradient = Brush.verticalGradient(listOf(Color(0xFFFFCF35), Color(0xFFFFB400)))
-private val DarkTop = Color(0xFF3B372F)
-private val DarkBottom = Color(0xFF2B2822)
 
 /**
- * تب «واژه‌ها» — بازسازی یک‌به‌یک kiara-app.html (#scr-words):
- * جست‌وجو، «مجموعه‌های من» با کاروسل پوشه‌های طلایی (صفحه‌ها + نقطه‌ها + کنترل‌ها)،
- * «کشف مجموعه‌ها» ردیفی، میان‌بُر تاریک ذخیره‌شده‌ها، «واژه‌ها برای سطح تو» با
- * پله‌های A1..C2 روی قفسه و میان‌بُر راهنما — همه با دادهٔ واقعی اپ.
- * ریسپانسیو: کاروسل عرض صفحه را به پهنای صفحه تقسیم می‌کند؛ روی تبلت ستون ۵۲۰dp.
+ * تب «واژه‌ها» — from-scratch «کتابخانهٔ کشف» (2026-12-26): search dock,
+ * a bento of shortcuts (saved / all collections / level help), my
+ * collections on a horizontal shelf, discover as a staggered gallery,
+ * and the CEFR levels as a connected path of nodes. Real data only.
  */
 @Composable
 fun WordsScreen(
@@ -94,7 +99,10 @@ fun WordsScreen(
     val collections by remember { contentDao.collections() }.collectAsState(initial = emptyList())
     val levels by remember { contentDao.levels() }.collectAsState(initial = emptyList())
     val searchResults by remember(query) {
-        if (query.isBlank()) flowOf(emptyList()) else contentDao.searchWords(query.trim())
+        val pattern = normalizeSearchQuery(query)
+        // A ZWNJ/diacritic-only query normalises to "" — LIKE '%' then
+        // matched every word and every collection title contained "".
+        if (pattern.isBlank()) flowOf(emptyList()) else contentDao.searchWords(pattern)
     }.collectAsState(initial = emptyList())
     val marked by remember { container.appPrefs.markedCollections }.collectAsState(initial = emptySet())
     val bookmarkCount by remember(uid) { container.database.progressDao().bookmarkCount(uid) }
@@ -105,173 +113,190 @@ fun WordsScreen(
     val markedIds = marked.mapNotNull { it.toLongOrNull() }.toSet()
     val myCollections = collections.filter { it.id in markedIds }.ifEmpty { collections.take(4) }
     val myIds = myCollections.take(4).map { it.id }.toSet()
-    val discover = collections.filterNot { it.id in myIds }
+    /* Discover excludes ALL marked collections, not just the first four
+       shown on the shelf (marked #5+ used to reappear as "discover");
+       myIds also covers the no-marks fallback shelf. */
+    val discover = collections.filterNot { it.id in markedIds || it.id in myIds }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().stageBackground().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 20.dp),
-        ) {
-            Spacer(Modifier.height(18.dp))
-            // ── header: «واژه‌ها» + kiara ──
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "واژه‌ها",
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink,
-                )
-                Spacer(Modifier.weight(1f))
-                KiaraLogotype(size = 34.sp)
-            }
+        Column(Modifier.stageColumn().padding(horizontal = 20.dp)) {
+            SunnyHeader(
+                title = "واژه‌ها",
+                subtitle = "کتابخانهٔ کشف تو؛ هر روز یه قفسهٔ تازه",
+                kicker = "کتابخانه",
+                icon = R.drawable.clay_books,
+                trailing = { KiaraLogotype(size = 26.sp) },
+            )
 
-            Spacer(Modifier.height(16.dp))
-            // ── search field ──
+            // ── search dock ──
+            Spacer(Modifier.height(14.dp))
             var focused by remember { mutableStateOf(false) }
             Row(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
-                    .background(PanelCream, RoundedCornerShape(17.dp))
-                    .border(2.dp, if (focused) Color(0xFFDBA800) else Color(0xFFE4DFD4), RoundedCornerShape(17.dp))
-                    .padding(horizontal = 12.dp),
+                    .height(52.dp)
+                    .shadow(8.dp, CircleShape, ambientColor = CardShadow, spotColor = CardShadow)
+                    .background(Cream, CircleShape)
+                    .border(1.5.dp, if (focused) Gold else Line, CircleShape)
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // search glyph — gold-brown stroke icon (approved #9B7A18)
-                androidx.compose.foundation.Canvas(Modifier.size(21.dp)) {
-                    val s = size.width
-                    val sw = s * 0.085f
-                    val paintStroke = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    drawCircle(color = Color(0xFF9B7A18), radius = s * 0.30f, center = androidx.compose.ui.geometry.Offset(s * 0.42f, s * 0.42f), style = paintStroke)
-                    drawLine(
-                        color = Color(0xFF9B7A18),
-                        start = androidx.compose.ui.geometry.Offset(s * 0.64f, s * 0.64f),
-                        end = androidx.compose.ui.geometry.Offset(s * 0.92f, s * 0.92f),
-                        strokeWidth = sw,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                    )
-                }
-                Spacer(Modifier.width(9.dp))
+                ClayIcon(R.drawable.clay_search, 36.dp)
+                Spacer(Modifier.width(10.dp))
                 BasicTextField(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color(0xFF292923),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     cursorBrush = Brush.verticalGradient(listOf(Gold, Gold)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp),
+                        .heightIn(min = 42.dp)
+                        .onFocusChanged { focused = it.isFocused },
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
-                                Text(
-                                    "جست‌وجوی مجموعه‌ها و واژه‌ها",
-                                    fontSize = 14.sp,
-                                    color = Color(0xFF73716D),
-                                )
+                                Text("جست‌وجوی مجموعه‌ها و واژه‌ها", fontSize = 14.sp, color = Muted)
                             }
                             inner()
                         }
                     },
-                    onTextLayout = { },
                 )
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                            ) { query = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ClayIcon(R.drawable.clay_cross, 30.dp, desc = "پاک کردن")
+                    }
+                }
             }
-            // focus ring handled softly (no focus tracker needed for fidelity)
 
             if (query.isNotBlank()) {
-                Spacer(Modifier.height(14.dp))
-                val matchedCols = collections.filter { it.title.contains(query.trim()) }
+                val matchedCols = normalizeFaText(query).takeIf { it.isNotBlank() }
+                    ?.let { q -> collections.filter { normalizeFaText(it.title).contains(q) } }
+                    .orEmpty()
                 if (matchedCols.isNotEmpty()) {
-                    Text(
-                        "مجموعه‌ها",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Ink,
-                    )
-                    Spacer(Modifier.height(6.dp))
+                    StageSection("مجموعه‌های پیدا شده")
                     matchedCols.take(6).forEach { col ->
                         val idx = collections.indexOfFirst { it.id == col.id }
-                        DiscoverRow(col, topicCover(idx)) { onOpenCollection(col.id) }
+                        CollectionTicket(col, topicCover(idx)) { onOpenCollection(col.id) }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
-                Text(
-                    "نتیجه برای «$query»",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Muted,
-                )
-                Spacer(Modifier.height(8.dp))
-                searchResults.take(30).forEach { w ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Text(w.word, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            w.meaningFa ?: "",
-                            fontSize = 13.sp,
-                            color = Muted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            w.levelId,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Gold,
-                        )
-                    }
-                    KiaraDivider()
-                }
+                StageSection("نتیجه برای «$query»")
                 if (searchResults.isEmpty() && matchedCols.isEmpty()) {
-                    Text(
-                        "چیزی پیدا نشد",
-                        fontSize = 13.sp,
-                        color = Muted,
-                        modifier = Modifier.padding(8.dp),
+                    EmptyStage(
+                        icon = R.drawable.clay_search,
+                        title = "چیزی پیدا نشد",
+                        subtitle = "یه واژهٔ دیگه رو امتحان کن",
                     )
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+                            .background(Cream, RoundedCornerShape(26.dp))
+                            .border(1.dp, Line, RoundedCornerShape(26.dp))
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        searchResults.take(30).forEachIndexed { i, w ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ClayIcon(R.drawable.clay_book, 34.dp)
+                                Spacer(Modifier.width(11.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(w.word, fontSize = 16.sp, fontWeight = FontWeight.Black, color = Ink)
+                                    Text(
+                                        w.meaningFa ?: "",
+                                        fontSize = 12.5.sp,
+                                        color = Muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                KickerPill(w.levelId)
+                            }
+                            if (i < searchResults.take(30).lastIndex) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(28.dp))
                 return@Column
             }
 
-            // ── مجموعه‌های من ──
-            Spacer(Modifier.height(26.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "مجموعه‌های من",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink,
-                )
-                Spacer(Modifier.weight(1f))
-                // gold + button (ساخت/انتخاب مجموعه از «همه مجموعه‌ها»)
-                Box(
+            // ── shortcut bento: saved (gold) · all collections · level help ──
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.fillMaxWidth().height(144.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
                     Modifier
-                        .size(40.dp)
-                        .shadow(11.dp, RoundedCornerShape(12.dp), spotColor = Color(0x6BFFB400))
-                        .background(GoldGradient, RoundedCornerShape(12.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onOpenColls() }
-                        .testTag("words_add_collection"),
-                    contentAlignment = Alignment.Center,
+                        .weight(1.25f)
+                        .fillMaxSize()
+                        .shadow(9.dp, RoundedCornerShape(28.dp), ambientColor = CardShadow, spotColor = CardShadow)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Gold, RoundedCornerShape(28.dp))
+                        .clickable(role = Role.Button) { onOpenSaved() }
+                        .testTag("words_saved_shortcut")
+                        .padding(16.dp),
                 ) {
-                    PlusIcon(Modifier.size(21.dp), Color(0xFF2A2620))
+                    ClayIcon(R.drawable.clay_bookmark, 44.dp)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "واژه‌های ذخیره‌شده",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        color = OnGold,
+                    )
+                    Text(
+                        "${faNum(bookmarkCount)} واژه نشانک شده",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OnGold.copy(alpha = 0.72f),
+                    )
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BentoTile(
+                        icon = R.drawable.clay_folder,
+                        title = "همه مجموعه‌ها",
+                        subtitle = "${faNum(collections.size)} مجموعه",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenColls,
+                    )
+                    BentoTile(
+                        icon = R.drawable.clay_help,
+                        title = "سطحت رو نمی‌دونی؟",
+                        subtitle = "راهنمای انتخاب سطح",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenHelp,
+                    )
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            // ── my collections shelf ──
+            StageSection(
+                "مجموعه‌های من",
+                actionText = "دیدن همه",
+                onAction = onOpenColls,
+            )
             if (myCollections.isEmpty()) {
                 Text(
                     "هنوز مجموعه‌ای نداری؛ از «کشف مجموعه‌ها» شروع کن",
@@ -279,474 +304,382 @@ fun WordsScreen(
                     color = Muted,
                 )
             } else {
-                FolderCarousel(myCollections) { onOpenCollection(it.id) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    myCollections.forEach { col ->
+                        ShelfCard(
+                            col = col,
+                            coverRes = folderIconFor(
+                                col.title,
+                                collections.indexOfFirst { it.id == col.id },
+                            ),
+                        ) { onOpenCollection(col.id) }
+                    }
+                    // add tile at the end of the shelf
+                    Column(
+                        Modifier
+                            .width(104.dp)
+                            .height(144.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(GoldLight, RoundedCornerShape(26.dp))
+                            .border(1.5.dp, Gold, RoundedCornerShape(26.dp))
+                            .clickable(role = Role.Button) { onOpenColls() }
+                            .testTag("words_add_collection")
+                            .padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        ClayIcon(R.drawable.clay_plus, 44.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "افزودن مجموعه",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            color = GoldDark,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
 
-            // ── کشف مجموعه‌ها ──
-            Spacer(Modifier.height(36.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "کشف مجموعه‌ها",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "دیدن همه",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF77746F),
-                    modifier = Modifier
-                        .clickable { onOpenColls() }
-                        .padding(vertical = 9.dp),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            discover.forEach { col ->
-                val idx = collections.indexOfFirst { it.id == col.id }
-                DiscoverRow(col, topicCover(idx)) { onOpenCollection(col.id) }
+            // ── discover gallery: one feature + staggered pairs ──
+            StageSection("کشف مجموعه‌ها", actionText = "دیدن همه", onAction = onOpenColls)
+            if (discover.isEmpty()) {
+                Text("همه مجموعه‌ها توی قفسهٔ تو هستن", fontSize = 13.sp, color = Muted)
+            } else {
+                val feature = discover.first()
+                FeatureCollection(
+                    col = feature,
+                    coverRes = topicCover(collections.indexOfFirst { it.id == feature.id }),
+                ) { onOpenCollection(feature.id) }
+                Spacer(Modifier.height(12.dp))
+                discover.drop(1).chunked(2).forEachIndexed { rowIdx, pair ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .offset(y = if (rowIdx % 2 == 1) 10.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { col ->
+                            GalleryCard(
+                                col = col,
+                                coverRes = topicCover(collections.indexOfFirst { it.id == col.id }),
+                                modifier = Modifier.weight(1f),
+                            ) { onOpenCollection(col.id) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
             }
 
-            // ── ذخیره‌شده‌ها (میان‌بُر تاریک) ──
-            Spacer(Modifier.height(30.dp))
-            DarkShortcut(
-                iconRes = R.drawable.ki2_ic_bookmark,
-                iconHeight = 39.dp,
-                title = "واژه‌های ذخیره‌شده",
-                subtitle = "${faNum(bookmarkCount)} واژه",
-                onClick = onOpenSaved,
-                modifier = Modifier.testTag("words_saved_shortcut"),
-            )
-
-            // ── واژه‌ها برای سطح تو ──
-            Spacer(Modifier.height(56.dp))
-            Text(
-                "واژه‌ها برای سطح تو",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Ink,
-            )
-            Text(
-                "از اولین کلمه تا بیان حرفه‌ای",
-                fontSize = 16.sp,
-                color = Color(0xFF70695D),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 5.dp),
-            )
+            // ── CEFR path ──
+            StageSection("🪜 درس‌به‌درس")
             val learned = stats?.totalLearned ?: 0
-            Box(
-                Modifier
-                    .padding(top = 16.dp)
-                    .shadow(11.dp, RoundedCornerShape(21.dp), spotColor = Color(0x66FFB700))
-                    .background(GoldGradient, RoundedCornerShape(21.dp))
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            val current = currentCefr(learned)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ClayIcon(R.drawable.clay_stairs, 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
                     Text(
-                        "سطح فعلی: ",
+                        "جلدها و یونیت‌های کتاب، مثل ربات",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = Ink,
                     )
                     Text(
-                        currentCefr(learned),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Ink,
+                        "جلد فعلی تو: ${(learned / 600 + 1).coerceIn(1, 6)}",
+                        fontSize = 12.sp,
+                        color = Muted,
                     )
                 }
             }
-
-            Spacer(Modifier.height(20.dp))
-            val tiers = listOf(
-                Triple("پایه", "A1 / A2", listOf("A1", "A2")),
-                Triple("میانی", "B1 / B2", listOf("B1", "B2")),
-                Triple("پیشرفته", "C1 / C2", listOf("C1", "C2")),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(30.dp)) {
-                tiers.forEach { (label, range, ids) ->
-                    val tierIds = levels.filter { it.id in ids }.map { it.id }.ifEmpty { ids }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(64.dp)) {
-                            Text(
-                                label,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Ink,
-                            )
-                            Text(
-                                range,
-                                fontSize = 14.sp,
-                                color = Color(0xFF70695D),
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                tierIds.forEach { id ->
-                                    LevelBook(
-                                        label = id,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onOpenLevel(id) },
-                                    )
-                                }
-                            }
-                            Image(
-                                painterResource(R.drawable.ki_pshelf),
-                                null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp)
-                                    .aspectRatio(700f / 55f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── راهنمای سطح (میان‌بُر تاریک) ──
-            Spacer(Modifier.height(30.dp))
-            DarkShortcut(
-                iconRes = R.drawable.ki_question,
-                iconHeight = 43.dp,
-                title = "سطحت رو نمی‌دونی؟",
-                subtitle = "راهنمای انتخاب سطح",
-                onClick = onOpenHelp,
-            )
-
-            Spacer(Modifier.height(20.dp))
-        }
-    }
-}
-
-/** کارت پوشهٔ طلایی کوچک — ردیف «مجموعه‌های من». */
-@Composable
-private fun FolderCard(col: CollectionEntity, iconRes: Int, onClick: () -> Unit) {
-    val container = LocalAppContainer.current
-    val size by remember(col.id) { container.database.contentDao().collectionSize(col.id) }
-        .collectAsState(initial = 0)
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(127.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onClick() },
-    ) {
-        Image(
-            painterResource(R.drawable.ki2_folder_bg),
-            null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
-        )
-        Row(
-            Modifier
-                .fillMaxSize()
-                .padding(start = 17.dp, end = 17.dp, top = 30.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(
-                    col.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink,
-                    lineHeight = 20.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${faNum(size)} واژه",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color(0xFF8B8375),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Image(
-                painterResource(iconRes),
-                null,
-                modifier = Modifier.size(width = 47.dp, height = 69.dp),
-            )
-        }
-    }
-}
-
-/**
- * کاروسل پوشه‌ها — صفحه‌های دوتایی با نوار قفسه، نقطه‌ها و کنترل‌های ‹ ›
- * (هندسهٔ دقیق HTML: دکمه‌های ۳۶dp، نقطهٔ فعال کپسول طلایی ۲۲×۶dp).
- * ریسپانسیو: هر صفحه = عرض کامل کانتینر، پوشه‌ها با وزن مساوی.
- */
-@Composable
-private fun FolderCarousel(collections: List<CollectionEntity>, onOpen: (CollectionEntity) -> Unit) {
-    val pages = collections.chunked(2)
-    val state = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val pageW = maxWidth
-        val pageWpx = with(density) { pageW.toPx() }
-        val page = (state.value / pageWpx).toInt().coerceIn(0, pages.lastIndex)
-
-        Column {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(state),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                pages.forEachIndexed { pi, pair ->
-                    Row(
-                        Modifier
-                            .width(pageW)
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        pair.forEach { col ->
-                            Box(Modifier.weight(1f)) {
-                                FolderCard(
-                                    col = col,
-                                    iconRes = folderIconFor(col.title, collections.indexOfFirst { it.id == col.id }),
-                                ) { onOpen(col) }
-                            }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            Image(
-                painterResource(R.drawable.ki_pshelf),
-                null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp)
-                    .aspectRatio(700f / 59f),
-            )
-            // controls: › (next, left) — dots — ‹ (prev, right) in RTL
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CarouselChevron(
-                    mirror = false,
-                    enabled = page < pages.lastIndex,
-                ) { scope.launch { state.animateScrollTo((page + 1) * pageWpx.toInt()) } }
-                Spacer(Modifier.width(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    pages.indices.forEach { i ->
-                        Box(
-                            Modifier
-                                .size(width = if (i == page) 22.dp else 6.dp, height = 6.dp)
-                                .background(
-                                    if (i == page) Color(0xFFDFA806) else Color(0xFFD6CFC2),
-                                    RoundedCornerShape(5.dp),
-                                ),
+            Spacer(Modifier.height(18.dp))
+            /* Pack v2 levels are the six book volumes (book1..book6) plus
+               extra — A1..C2 ids do not exist, so the old tier path opened
+               empty levels. Drive the path from the real level rows. */
+            val tiers = levels.filter { it.id.startsWith("book") }
+                .ifEmpty {
+                    (1..6).map {
+                        com.kiaraen.app.data.local.LevelEntity(
+                            "book$it", "جلد ${faNum(it)}", it,
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
-                CarouselChevron(
-                    mirror = true,
-                    enabled = page > 0,
-                ) { scope.launch { state.animateScrollTo((page - 1) * pageWpx.toInt()) } }
+            val currentBook = "book" + (learned / 600 + 1).coerceIn(1, 6)
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 30.dp)
+                        .offset(y = 29.dp)
+                        .height(6.dp)
+                        .background(TrackBrown, CircleShape),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    tiers.forEach { tier ->
+                        val id = tier.id
+                        val isCurrent = id == currentBook
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                            ) { onOpenLevel(id) },
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(if (isCurrent) 64.dp else 54.dp)
+                                    .shadow(
+                                        7.dp, CircleShape,
+                                        ambientColor = CardShadow, spotColor = CardShadow,
+                                    )
+                                    .background(if (isCurrent) Gold else Cream, CircleShape)
+                                    .border(1.5.dp, if (isCurrent) Gold else Line, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    faNum(id.removePrefix("book").toIntOrNull() ?: 0),
+                                    fontFamily = Baloo,
+                                    fontSize = if (isCurrent) 19.sp else 16.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (isCurrent) OnGold else Ink,
+                                )
+                            }
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                tier.title.substringBefore("·", tier.title).trim(),
+                                fontSize = 10.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (isCurrent) GoldDark else Muted,
+                            )
+                        }
+                    }
+                }
             }
+            Spacer(Modifier.height(30.dp))
         }
     }
 }
 
-/** دکمهٔ شورون کاروسل — ‹/› برداری با حالت غیرفعال ۳۵٪ (مطابق CSS). [mirror] شورون را برمی‌گرداند. */
-@Composable
-private fun CarouselChevron(mirror: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val a = if (enabled) 1f else 0.35f
-    Box(
-        Modifier
-            .size(width = 34.dp, height = 32.dp)
-            .background(if (enabled) Color(0x14514A3E) else Color.Transparent, RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(16.dp)) {
-            ChevronIcon(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = a
-                        scaleX = if (mirror) -1f else 1f
-                    },
-                color = Color(0xFF514A3E),
-            )
-        }
-    }
-}
 
-/** ‹+› طلایی «مجموعه‌های من» — بردار هم‌ارز svg طرح (stroke 2.8، گرد). */
+/** Small white bento tile with a clay icon. */
 @Composable
-fun PlusIcon(modifier: Modifier = Modifier, color: Color) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-            width = w * 0.13f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-        drawLine(
-            color = color,
-            start = androidx.compose.ui.geometry.Offset(w * 0.2f, h * 0.5f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.8f, h * 0.5f),
-            strokeWidth = stroke.width,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-        drawLine(
-            color = color,
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.2f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.8f),
-            strokeWidth = stroke.width,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-    }
-}
-
-/** میان‌بُر تاریک — ذخیره‌شده‌ها / راهنما (گرادیان زغالی + هایلایت داخلی). */
-@Composable
-private fun DarkShortcut(
-    iconRes: Int,
-    iconHeight: androidx.compose.ui.unit.Dp,
+private fun BentoTile(
+    icon: Int,
     title: String,
     subtitle: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 74.dp)
-            .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = Color(0x2E28200C))
-            .background(Brush.verticalGradient(listOf(DarkTop, DarkBottom)), RoundedCornerShape(20.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Cream, RoundedCornerShape(26.dp))
+            .border(1.dp, Line, RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(iconRes), null, modifier = Modifier.height(iconHeight))
-        Spacer(Modifier.width(14.dp))
+        ClayIcon(icon, 40.dp)
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFFFFDF7),
-                lineHeight = 24.sp,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Black,
+                color = Ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                subtitle,
-                fontSize = 14.sp,
-                color = Color(0xFFD2D0C8),
-                modifier = Modifier.padding(top = 2.dp),
+            Text(subtitle, fontSize = 11.5.sp, color = Muted, maxLines = 1)
+        }
+    }
+}
+
+/** Shelf card — cover standing on a soft disc, title + count below. */
+@Composable
+private fun ShelfCard(col: CollectionEntity, coverRes: Int, onClick: () -> Unit) {
+    val container = LocalAppContainer.current
+    val size by remember(col.id) { container.database.contentDao().collectionSize(col.id) }
+        .collectAsState(initial = 0)
+    Column(
+        Modifier
+            .width(128.dp)
+            .height(144.dp)
+            .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Cream, RoundedCornerShape(26.dp))
+            .border(1.dp, Line, RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .background(GoldLight, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(coverRes),
+                contentDescription = null,
+                modifier = Modifier.size(46.dp),
+                contentScale = ContentScale.Fit,
             )
         }
-        ChevronIcon(Modifier.size(22.dp), Color(0xFFCFCBC2))
-    }
-}
-
-/** کتاب سطح — تصویر کتاب طلایی + برچسب Baloo (A1..C2) روی قفسه. */
-@Composable
-private fun LevelBook(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(159.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painterResource(R.drawable.ki2_folder_books),
-            null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
-        )
+        Spacer(Modifier.height(10.dp))
         Text(
-            label,
-            fontFamily = com.kiaraen.app.ui.theme.Baloo,
-            fontSize = 26.sp,
+            col.title,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-1).sp,
-            color = Color(0xFF292923),
-            modifier = Modifier.padding(top = 7.dp),
+            color = Ink,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.weight(1f))
+        KickerPill("${faNum(size)} واژه")
+    }
+}
+
+/** Wide feature card for the first discover collection. */
+@Composable
+private fun FeatureCollection(col: CollectionEntity, coverRes: Int, onClick: () -> Unit) {
+    val container = LocalAppContainer.current
+    val size by remember(col.id) { container.database.contentDao().collectionSize(col.id) }
+        .collectAsState(initial = 0)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(28.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(28.dp))
+            .background(Gold, RoundedCornerShape(28.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            KickerPill("پیشنهاد کیارا", onGold = true)
+            Spacer(Modifier.height(9.dp))
+            Text(
+                col.title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Black,
+                color = OnGold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${faNum(size)} واژه برای ${shortPurpose(col.title)}",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = OnGold.copy(alpha = 0.72f),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Image(
+            painterResource(coverRes),
+            contentDescription = null,
+            modifier = Modifier.size(78.dp),
+            contentScale = ContentScale.Fit,
         )
     }
 }
 
-/** ردیف «کشف مجموعه‌ها» — کاور راست، عنوان+توضیح، شورون چپ، خط جداکننده. */
+/** Gallery card — cover on top, title and purpose underneath. */
 @Composable
-internal fun DiscoverRow(
+private fun GalleryCard(
     col: CollectionEntity,
     coverRes: Int,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val container = LocalAppContainer.current
     val size by remember(col.id) { container.database.contentDao().collectionSize(col.id) }
         .collectAsState(initial = 0)
-
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 92.dp)
-                .clickable { onClick() }
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painterResource(coverRes),
-                null,
-                modifier = Modifier.size(width = 82.dp, height = 94.dp),
-            )
-            Spacer(Modifier.width(15.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    col.title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Ink,
-                    lineHeight = 24.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${faNum(size)} واژه برای ${shortPurpose(col.title)}",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color(0xFF70695D),
-                    modifier = Modifier.padding(top = 3.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            ChevronIcon(Modifier.size(22.dp), Color(0xFF3E3A33))
-        }
+    Column(
+        modifier
+            .shadow(7.dp, RoundedCornerShape(26.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Cream, RoundedCornerShape(26.dp))
+            .border(1.dp, Line, RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(14.dp),
+    ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .background(Color(0xFFE5DFD3)),
+                .height(76.dp)
+                .background(GoldLight, RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(coverRes),
+                contentDescription = null,
+                modifier = Modifier.size(62.dp),
+                contentScale = ContentScale.Fit,
+            )
+        }
+        Spacer(Modifier.height(11.dp))
+        Text(
+            col.title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+            color = Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        Text(
+            "${faNum(size)} واژه · ${shortPurpose(col.title)}",
+            fontSize = 11.5.sp,
+            color = Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Search-result collection ticket. */
+@Composable
+private fun CollectionTicket(col: CollectionEntity, coverRes: Int, onClick: () -> Unit) {
+    val container = LocalAppContainer.current
+    val size by remember(col.id) { container.database.contentDao().collectionSize(col.id) }
+        .collectAsState(initial = 0)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(6.dp, RoundedCornerShape(24.dp), ambientColor = CardShadow, spotColor = CardShadow)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Cream, RoundedCornerShape(24.dp))
+            .border(1.dp, Line, RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painterResource(coverRes),
+            contentDescription = null,
+            modifier = Modifier.size(54.dp),
+            contentScale = ContentScale.Fit,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(col.title, fontSize = 16.sp, fontWeight = FontWeight.Black, color = Ink)
+            Text("${faNum(size)} واژه", fontSize = 12.sp, color = Muted)
+        }
+        ClayIcon(R.drawable.clay_arrow_back, 24.dp)
     }
 }
 
@@ -763,12 +696,12 @@ internal fun shortPurpose(title: String): String = when {
     else -> "گسترش دایره لغت"
 }
 
-/** آیکون پوشه‌ها بر اساس موضوع (سفر/مکالمه/کار/غذا) با پشتوانهٔ کتاب‌های موضوعی. */
+/** آیکون قفسه بر اساس موضوع (سفر/مکالمه/کار/غذا) با پشتوانهٔ کاورهای clay. */
 internal fun folderIconFor(title: String, index: Int): Int = when {
-    title.contains("سفر") -> R.drawable.ki_globe
-    title.contains("مکالمه") || title.contains("روزمره") -> R.drawable.ki2_topic_chat
-    title.contains("کار") -> R.drawable.ki_target
-    title.contains("غذا") -> R.drawable.ki_mouth
+    title.contains("سفر") -> R.drawable.clay_globe
+    title.contains("مکالمه") || title.contains("روزمره") -> R.drawable.clay_chat
+    title.contains("کار") -> R.drawable.clay_briefcase
+    title.contains("غذا") -> R.drawable.clay_food
     else -> topicCover(index)
 }
 
@@ -790,7 +723,7 @@ internal fun isGoldLevel(id: String): Boolean = when (id) {
 
 /** 16 topic-book covers in collection order (wraps safely beyond 16). */
 internal fun topicCover(index: Int): Int = when {
-    index < 0 -> R.drawable.ki_topic_01
+    index < 0 -> R.drawable.clay_topic_01
     else -> TOPIC_RES[index % TOPIC_RES.size]
 }
 
@@ -798,8 +731,8 @@ internal fun topicCover(index: Int): Int = when {
 fun topicCoverRes(index: Int): Int = topicCover(index)
 
 private val TOPIC_RES = listOf(
-    R.drawable.ki_topic_01, R.drawable.ki_topic_02, R.drawable.ki_topic_03, R.drawable.ki_topic_04,
-    R.drawable.ki_topic_05, R.drawable.ki_topic_06, R.drawable.ki_topic_07, R.drawable.ki_topic_08,
-    R.drawable.ki_topic_09, R.drawable.ki_topic_10, R.drawable.ki_topic_11, R.drawable.ki_topic_12,
-    R.drawable.ki_topic_13, R.drawable.ki_topic_14, R.drawable.ki_topic_15, R.drawable.ki_topic_16,
+    R.drawable.clay_topic_01, R.drawable.clay_topic_02, R.drawable.clay_topic_03, R.drawable.clay_topic_04,
+    R.drawable.clay_topic_05, R.drawable.clay_topic_06, R.drawable.clay_topic_07, R.drawable.clay_topic_08,
+    R.drawable.clay_topic_09, R.drawable.clay_topic_10, R.drawable.clay_topic_11, R.drawable.clay_topic_12,
+    R.drawable.clay_topic_13, R.drawable.clay_topic_14, R.drawable.clay_topic_15, R.drawable.clay_topic_16,
 )

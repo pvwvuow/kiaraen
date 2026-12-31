@@ -111,7 +111,7 @@ announce|v|اعلام کردن
 mention|v|اشاره کردن
 discuss|v|بحث کردن
 argue|v|دعوا کردن
-shout at|v|سر دادن فریاد
+shout at|v|سر کسی فریاد زدن
 whisper|v|نجوا کردن
 interrupt|v|قطع کردن
 promise|v|قول دادن
@@ -119,7 +119,6 @@ offer|v|پیشنهاد کردن
 borrow money|v|قرض گرفتن
 owe|v|بدهکار بودن
 afford|v|توان مالی داشتن
-cost verb|v|قیمت داشتن
 spend money|v|خرج کردن
 waste|v|هدر دادن
 save money|v|پس‌انداز کردن
@@ -140,8 +139,7 @@ separate|v|جدا کردن
 combine|v|ترکیب کردن
 mix up|v|قاطی کردن
 fill|v|پر کردن
-empty verb|v|خالی کردن
-pour out|v|سرریز کردن
+pour out|v|ریختن و خالی کردن
 spill|v|ریختن مایع
 spread|v|پخش کردن
 cover|v|پوشاندن
@@ -172,9 +170,9 @@ date|v|قرار گذاشتن
 hang out|v|وقت گذراندن
 get together|v|جمع شدن
 catch up|v|هم‌خبر شدن
-visit someone|v|مهمان رفتن
-host guest|v|میزبانی کردن
-welcome guest|v|خوش‌آمد گفتن
+visit someone|v|به دیدار کسی رفتن
+host a guest|v|از مهمان پذیرایی کردن
+welcome a guest|v|به مهمان خوش‌آمد گفتن
 see off|v|بدرقه کردن
 say goodbye|expr|خداحافظی کردن
 make friends|v|دوست پیدا کردن

@@ -73,14 +73,21 @@ class LearnedGatingTest {
         val p = dao.progressOf(uid, 1)!!
         assertEquals("learning", p.status)
         assertNull(p.learnedAt)
-        assertEquals(4, p.repetitions)   // SRS math kept — completion will use it
+        // spacing guard: same-day repeats do not farm repetitions
+        assertEquals(1, p.repetitions)
     }
 
     @Test
     fun `already learned words keep progressing via review`() = runBlocking {
         val dao = db.progressDao()
-        // 3 flashcard corrects → reps=3, still gated at learning
-        repeat(3) { repo.recordReview(uid, 1, ReviewResult.CORRECT, ReviewMode.FLASHCARD, now = nextTime()) }
+        // spaced corrects (interval 1d, then 3d) → reps=3, still learning;
+        // same-day repeats would be spacing-blocked and stay at reps=1
+        repo.recordReview(uid, 1, ReviewResult.CORRECT, ReviewMode.FLASHCARD, now = nextTime())
+        t += 86_400_000L
+        repo.recordReview(uid, 1, ReviewResult.CORRECT, ReviewMode.FLASHCARD, now = nextTime())
+        t += 3 * 86_400_000L
+        repo.recordReview(uid, 1, ReviewResult.CORRECT, ReviewMode.FLASHCARD, now = nextTime())
+        assertEquals(3, dao.progressOf(uid, 1)!!.repetitions)
         assertEquals("learning", dao.progressOf(uid, 1)!!.status)
 
         // completing a quiz unlocks: reps=3 → review, learnedAt set
@@ -89,7 +96,8 @@ class LearnedGatingTest {
         assertEquals("review", p.status)
         assertNotNull(p.learnedAt)
 
-        // one more correct → reps=4 → the SrsLite mastered contract holds
+        // one more spaced correct (interval 7d) → reps=4 → mastered
+        t += 7 * 86_400_000L
         repo.recordReview(uid, 1, ReviewResult.CORRECT, ReviewMode.MANUAL, now = nextTime())
         assertEquals("mastered", dao.progressOf(uid, 1)!!.status)
     }
