@@ -19,7 +19,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.31';
+  var APP_VERSION = '0.10.32';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -138,11 +138,13 @@
       catch (e) { d = '0'; }
     }
     if (d === '1') document.documentElement.classList.add('kdark');
+    document.documentElement.style.colorScheme = d === '1' ? 'dark' : 'light';
   })();
   function isDark() { return document.documentElement.classList.contains('kdark'); }
   function setDark(on) {
     try { localStorage.setItem(DKEY, on ? '1' : '0'); } catch (e) {}
     document.documentElement.classList.toggle('kdark', on);
+    document.documentElement.style.colorScheme = on ? 'dark' : 'light';
     paintDark();
     pushTheme();
     try { localStorage.setItem('kiara.dark.set', '1'); } catch (e) {}

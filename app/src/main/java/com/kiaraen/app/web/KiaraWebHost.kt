@@ -31,6 +31,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -137,6 +139,13 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             return false // WebView missing or updating right now
         }
         webView = wv
+        // In-app theme toggle is the only authority (Mohammad 2026-12-31):
+        // never let Android algorithmic darkening invert the light theme
+        // on a phone whose system dark mode is on. The page declares
+        // color-scheme light/dark itself (kiara-shell.css).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, false)
+        }
         wv.setBackgroundColor(BG)
         wv.settings.apply {
             javaScriptEnabled = true

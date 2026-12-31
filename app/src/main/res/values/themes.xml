@@ -7,5 +7,7 @@
              MainActivity swaps the window background to the page colour
              once created so it never shows behind the running UI -->
         <item name="android:windowBackground">@drawable/splash_background</item>
+        <!-- in-app theme toggle decides; system dark must not force-darken -->
+        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

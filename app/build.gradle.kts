@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.10.31"
+        versionCode = 46
+        versionName = "0.10.32"
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -191,6 +191,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
             append("<script>try{var d=localStorage.getItem('kiara.dark');")
             append("if(d!=='0'&&d!=='1')d=matchMedia('(prefers-color-scheme: dark)').matches?'1':'0';")
             append("if(d==='1')document.documentElement.classList.add('kdark')}catch(e){}</script>\n")
+            append("<meta name=\"color-scheme\" content=\"light dark\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-shell.css\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-dark.css\">\n")
             append("<link rel=\"stylesheet\" href=\"kiara-home.css\">\n")
@@ -254,6 +255,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
