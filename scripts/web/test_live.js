@@ -312,7 +312,8 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
     'share does not claim a copy that never happened');
   eq(live.includes('navigator.clipboard.writeText'), true,
     'web share really copies via clipboard');
-  eq(read('docs/privacy.html'), read('web/privacy.html'),
+  eq(fs.readFileSync(path.join(root, 'docs', 'privacy.html'), 'utf8'),
+    fs.readFileSync(path.join(root, 'web', 'privacy.html'), 'utf8'),
     'published privacy page matches the in-repo one');
   eq(live.includes('N.storeUrl()'), true,
     'share text carries the market page (same as Compose)');
