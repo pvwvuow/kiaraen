@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.39';
+  var APP_VERSION = '0.10.40';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1839,7 +1839,11 @@
   function afterAuth(kind) {
     setGuest(false);
     var sess0 = getSess(), m0 = meta();
-    if (sess0 && sess0.uid && m0.owner && m0.owner !== sess0.uid) {
+    /* back into the account that was just left: restore it and park the
+       guest's progress. A different account takes guest progress as before. */
+    var prevOwner = m0.owner ||
+      (sess0 && m0.leftUid && m0.leftUid === sess0.uid ? 'guest' : '');
+    if (sess0 && sess0.uid && prevOwner && prevOwner !== sess0.uid) {
       // A different account on this phone must never inherit (or upload)
       // the previous account's local progress. Guest progress has no owner
       // and still merges into the first account, as intended.
@@ -1848,7 +1852,7 @@
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       var mine = null;
       try {
-        stashPut(m0.owner, localStorage.getItem(STKEY));
+        stashPut(prevOwner, localStorage.getItem(STKEY));
         mine = localStorage.getItem(STASH + sess0.uid);
       } catch (e) {}
       try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
@@ -1873,7 +1877,7 @@
       return;
     }
     if (sess0 && sess0.uid && !m0.owner) {
-      m0.owner = sess0.uid;
+      m0.owner = sess0.uid; delete m0.leftUid;
       try { localStorage.setItem(YKEY, JSON.stringify(m0)); } catch (e) {}
     }
     sessionStorage.removeItem(AKEY);
@@ -2318,10 +2322,39 @@
     }
   }
   var LOGOUT_WAIT_MS = 2000;
+  /* Signing out really leaves the account (Mohammad 2027-01-01): a guest
+     used to keep seeing it, and guest study flowed back into it. The
+     account's data is set aside under its uid and returns at next sign-in;
+     the guest gets its own separate progress (STASH + 'guest'). */
+  function splitOnLogout(userId) {
+    if (!userId) return;
+    if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+    var guest = null;
+    try {
+      var raw = localStorage.getItem(STKEY);
+      if (raw) {
+        stashPut(userId, raw);
+        if (!localStorage.getItem(STASH + userId)) return; /* never drop unsaved work */
+      }
+      guest = localStorage.getItem(STASH + 'guest');
+    } catch (e) { return; }
+    try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
+    [STKEY, BKEY, AKEY].forEach(function (k) {
+      try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
+    });
+    try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
+    try {
+      if (guest) { localStorage.setItem(STKEY, guest); localStorage.removeItem(STASH + 'guest'); }
+    } catch (e) {}
+    if (N && N.saveBackup) { try { N.saveBackup(guest || ''); } catch (e) {} }
+    try { localStorage.setItem(YKEY, JSON.stringify({leftUid: userId})); } catch (e) {}
+  }
   function finishLogout() {
+    var leaving = uid();
     signOut();
+    splitOnLogout(leaving);
     setGuest(false);
-    K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
+    K.toast('از حساب خارج شدی');
     setTimeout(function () { location.reload(); }, 350);
   }
 
