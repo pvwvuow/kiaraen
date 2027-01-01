@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -85,7 +86,15 @@ object Ads {
             // touches pass through everywhere except on the banner itself
             isClickable = false
             isFocusable = false
-            addView(banner, FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt()))
+            // Pin to the physical top-left. Without a gravity the app's RTL
+            // layout starts the view at the RIGHT edge, and the translation
+            // below (measured from the left, like the page's rect) pushed it
+            // off screen on every phone wider than 320dp.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(
+                banner,
+                FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt(), Gravity.TOP or Gravity.LEFT),
+            )
         }
         loadBanner()
         return overlay

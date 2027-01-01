@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 54
-        versionName = "0.10.40"
+        versionCode = 55
+        versionName = "0.10.41"
 
         val market = projectProp("kiara.market") ?: "myket"
         require(market == "myket" || market == "bazaar") { "kiara.market must be myket or bazaar" }
@@ -137,7 +137,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
         var html = page.readText(Charsets.UTF_8).replace("\r\n", "\n")
         // displayed version always follows versionName (the 16 MB page
         // cannot be re-pushed for a one-line version bump)
-        html = html.replace(Regex("""(<span class="val" dir="ltr">)[0-9.]+(</span>)"""), "$1" + "0.10.40" + "$2")
+        html = html.replace(Regex("""(<span class="val" dir="ltr">)[0-9.]+(</span>)"""), "$1" + "0.10.41" + "$2")
 
         val patchFile = src.resolve("patches.json")
         if (patchFile.isFile) {
