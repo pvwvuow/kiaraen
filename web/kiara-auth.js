@@ -14,12 +14,15 @@
   'use strict';
   var CFG = window.KIARA_CFG || null;
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
+  /* Telegram as a sign-in method is off: market builds must not depend on a
+     second app to get in. Linking the bot from settings stays optional. */
+  var TG_LOGIN = false;
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
       YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.34';
+  var APP_VERSION = '0.10.35';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1489,7 +1492,7 @@
     '#scr-login .kinfo,#scr-signup .kinfo,#scr-forgot .kinfo,#scr-reset .kinfo{font-size:25px;color:#7A5A00;background:rgba(255,183,0,.14);border-radius:24px;padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
     '#scr-login .kinfo.on,#scr-signup .kinfo.on,#scr-forgot .kinfo.on,#scr-reset .kinfo.on{display:block}',
     'html.kdark #scr-login .kinfo,html.kdark #scr-signup .kinfo,html.kdark #scr-forgot .kinfo,html.kdark #scr-reset .kinfo{color:#FFD97A;background:rgba(255,183,0,.12)}',
-    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
+    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
   ].join('\n');
   var MOON = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M20.7 15.1A8.8 8.8 0 0 1 9 3.4 9.3 9.3 0 1 0 20.7 15.1z"/></svg>';
   var USER = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M12 12.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8zm0 2.2c-4.1 0-7.6 2.4-7.6 5.4 0 .8.7 1.4 1.5 1.4h12.2c.8 0 1.5-.6 1.5-1.4 0-3-3.5-5.4-7.6-5.4z"/></svg>';
@@ -1531,7 +1534,7 @@
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
+            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
           '</div>' +
           '<div class="kalt"><p>حساب نداری؟</p><button id="k-go-signup">بیا یه حساب بسازیم!</button></div>' +
           '<button class="kguest" id="k-guest">فعلاً بدون حساب ادامه بده</button>' +
@@ -1556,11 +1559,11 @@
             '<label class="klab" for="k-spass">رمز عبور (حداقل ۸ حرف)</label>' +
             '<input class="kin" id="k-spass" enterkeyhint="done" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
-            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
+            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
+            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
           '</div>' +
           '<div class="kalt"><p>قبلاً ثبت‌نام کردی؟</p><button id="k-go-login">ورود</button></div>' +
           '<button class="kguest" id="k-guest2">فعلاً بدون حساب ادامه بده</button>' +
@@ -1628,7 +1631,7 @@
     if (/same.*password|different from the old/i.test(m)) return 'رمز تازه باید با رمز قبلی فرق داشته باشه';
     if (/valid email|unable to validate/i.test(m)) return 'ایمیل معتبر نیست';
     if (/rate limit|Too many|only request this after|security purposes/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
-    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل یا تلگرام امتحان کن';
+    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل امتحان کن';
     if (/expired|invalid.*(token|link)/i.test(m)) return 'نشست یا لینک منقضی شده؛ دوباره تلاش کن';
     if (/email.*invalid|invalid.*email/i.test(m)) return 'ایمیل معتبر نیست';
     if (/Database error|saving error/i.test(m)) return 'خطای سرور؛ کمی بعد دوباره تلاش کن';

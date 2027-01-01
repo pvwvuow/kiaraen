@@ -280,14 +280,14 @@ html.kdark #khome .kh-bubble .en u{text-decoration-color: #fece01}
 html.kdark #khome .kh-bubble .fa{color: #a9a395}
 html.kdark #khome .kh-card{background: #232019;border-color:#2b2721;box-shadow: 0 8px 20px rgba(0,0,0,0.13)}
 html.kdark #khome .kh-card span{color: #a9a395}
-html.kdark #khome .kh-card .chev{color: #d8cfaf}
+html.kdark #khome .kh-card .chev{color: #968a63}
 html.kdark #khome .kh-bar{background: #35301f}
 html.kdark #khome .kh-bar i{background: #fece01}
 html.kdark #khome .kh-sec a{color: #ffd34d}
 html.kdark #khome .kh-row{background: #232019;border-color:#2b2721;box-shadow: 0 8px 20px rgba(0,0,0,0.13)}
 html.kdark #khome .kh-row .meta span{color: #a9a395}
 html.kdark #khome .kh-row .pct{color: #a9a395}
-html.kdark #khome .kh-row .chev{color: #d8cfaf}
+html.kdark #khome .kh-row .chev{color: #968a63}
 html.kdark .nav{background: #232019 !important;box-shadow: 0 14px 34px rgba(0,0,0,0.25) !important}
 html.kdark .nitem{color: #a9a395}
 html.kdark .nitem span{color: #a9a395 !important}
@@ -444,7 +444,7 @@ html.kdark #scr-topic .kp .tdel{background:var(--kp-redbg);color:var(--kp-red)}
 html.kdark .kp-lvcode{color:#f0ede5;text-shadow:none}
 html.kdark .kp .kin::placeholder{color:#9a9587}
 html.kdark .kp .kbtn{box-shadow:none}
-html.kdark .kp .kforgot{background:none;color:var(--gold-d)}
+html.kdark .kp .kforgot{background:none;color:#8a6100}
 html.kdark .kp .klab, html.kdark .kp .kdiv, html.kdark .kp .kguest{color:var(--kp-mut)!important}
 html.kdark .kp-week .kp-col i{background:#2b2721}
 html.kdark .kp-week .kp-col.today i{background:var(--kp-vivid)}
