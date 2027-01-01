@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "0.10.33"
+        versionCode = 48
+        versionName = "0.10.34"
 
         val market = projectProp("kiara.market") ?: "myket"
         require(market == "myket" || market == "bazaar") { "kiara.market must be myket or bazaar" }
