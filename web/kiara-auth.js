@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.35';
+  var APP_VERSION = '0.10.36';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -129,6 +129,10 @@
   /* telegram-link cache is keyed by uid (declared here so setSess can
      invalidate it on account switch/logout, before its first use) */
   var tgLinkCache = {at: 0, row: null, uid: ''};
+  /* Google identity cache (Mohammad 2027-01-01): after linking, the
+     settings row still said «اتصال جیمیل» and a second Gmail could be
+     linked too. The row now reads the account's real identities. */
+  var gIdCache = {at: 0, uid: '', emails: null, inflight: null};
   function plainObj(x) { return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
 
@@ -189,6 +193,8 @@
        row must never paint (or sync) under the new account */
     if (tgLinkCache.uid && tgLinkCache.uid !== nextUid)
       tgLinkCache = {at: 0, row: null, uid: ''};
+    if (gIdCache.uid && gIdCache.uid !== nextUid)
+      gIdCache = {at: 0, uid: '', emails: null, inflight: null};
     try {
       if (ok) localStorage.setItem(SKEY, JSON.stringify(s));
       else localStorage.removeItem(SKEY);
@@ -243,7 +249,53 @@
         (r.user.user_metadata.display_name || r.user.user_metadata.full_name ||
          r.user.user_metadata.name)) || ''
     });
+    if (r.user && Array.isArray(r.user.identities))
+      noteGoogleIdentities(r.user.id || '', r.user.identities);
     return r;
+  }
+  function googleEmails(identities) {
+    var out = [];
+    (identities || []).forEach(function (id) {
+      if (!id || id.provider !== 'google') return;
+      var d = id.identity_data || {};
+      var em = d.email || id.email || '';
+      if (em && out.indexOf(em) < 0) out.push(em);
+      else if (!em && out.indexOf('') < 0) out.push('');
+    });
+    return out;
+  }
+  function noteGoogleIdentities(u, identities) {
+    gIdCache = {at: Date.now(), uid: u || uid(),
+      emails: googleEmails(identities), inflight: null};
+  }
+  /* Read the account's identities from Supabase (GET /auth/v1/user).
+     Cached 60s per uid; force=true after link/login. Resolves the
+     list of linked Google emails ('' when email unknown), or null
+     when it could not be read — callers must not link on null. */
+  function refreshGoogleIdentity(force) {
+    if (!AUTH_OK || !isLogged()) return Promise.resolve(null);
+    var u = uid();
+    if (!force && gIdCache.uid === u && gIdCache.emails &&
+        Date.now() - gIdCache.at < 60000)
+      return Promise.resolve(gIdCache.emails);
+    if (gIdCache.inflight && gIdCache.uid === u) return gIdCache.inflight;
+    var p = token().then(function (at) {
+      return api('/auth/v1/user', {method: 'GET'}, at);
+    }).then(function (user) {
+      if (uid() !== u) return null;
+      var emails = googleEmails(user && user.identities);
+      gIdCache = {at: Date.now(), uid: u, emails: emails, inflight: null};
+      return emails;
+    }).catch(function () {
+      if (gIdCache.uid === u) { gIdCache.inflight = null; gIdCache.at = Date.now(); }
+      return (gIdCache.uid === u) ? gIdCache.emails : null;
+    });
+    gIdCache.uid = u; gIdCache.inflight = p;
+    return p;
+  }
+  function googleConnected() {
+    return !!(gIdCache.emails && gIdCache.emails.length &&
+      gIdCache.uid === uid());
   }
   /* the server rejected the refresh token: tell the user now, instead of
      an unexplained jump to login on some later tap */
@@ -588,6 +640,7 @@
             diag('auth.google', true, 'linked-native');
             authBusy(false);
             if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+            refreshGoogleIdentity(true).then(function () { paintAccount(); });
             paintAccount();
             if (linkUid && uid() !== linkUid) afterAuth('in');
           } else {
@@ -640,9 +693,24 @@
      manual_linking_disabled and we surface that honestly. */
   function linkGoogle() {
     if (!AUTH_OK || !isLogged() || rowIsBusy('s-google')) return Promise.resolve(false);
-    return nativeGoogle(true).then(function (handled) {
-      if (handled) return true;
-      return linkGoogleBrowser();
+    /* one Google identity per account: check the real identities
+       first — never let a second Gmail attach (Mohammad 2027-01-01) */
+    return refreshGoogleIdentity(true).then(function (emails) {
+      if (emails && emails.length) {
+        paintAccount();
+        if (K) K.toast('جیمیلت قبلاً به همین حساب وصل شده' +
+          (emails[0] ? ' (' + emails[0] + ')' : '') +
+          '؛ جیمیل دوم وصل نمی‌شه');
+        return true;
+      }
+      if (!emails) {
+        if (K) K.toast('وضعیت اتصال جیمیل رو نتونستم بخونم؛ اینترنت رو چک کن و دوباره تلاش کن');
+        return false;
+      }
+      return nativeGoogle(true).then(function (handled) {
+        if (handled) return true;
+        return linkGoogleBrowser();
+      });
     });
   }
   function linkGoogleBrowser() {
@@ -770,6 +838,7 @@
           if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
           if (linkUid && uid() === linkUid) { // same account: nothing to reload
             authBusy(false);
+            refreshGoogleIdentity(true).then(function () { paintAccount(); });
             paintAccount();
             return true;
           }
@@ -1792,6 +1861,7 @@
       authBusy(false);
       /* signed out / switched while syncing: nothing to announce */
       if (s && uid() !== s.uid) return;
+      refreshGoogleIdentity(true).then(function () { paintAccount(); });
       if (K) { K.go('home', false); K.toast(kind === 'up' ? 'حسابت ساخته شد؛ خوش اومدی!' : 'خوش برگشتی!'); }
       /* auth change must not kill the banner until restart */
       if (window.KiaraAdsRefresh) { try { KiaraAdsRefresh(); } catch (e) {} }
@@ -2107,10 +2177,31 @@
     var gRow2 = document.getElementById('s-google');
     if (gRow2) {
       gRow2.style.display = isLogged() ? '' : 'none';
+      var gT = document.getElementById('k-g-t');
       var gS = document.getElementById('k-g-s');
-      if (gS && s) gS.textContent = isTelegramAccount()
-        ? 'با جیمیل هم وارد همین حساب شو'
-        : (s.email || 'با جیمیل هم وارد همین حساب شو');
+      var gV = document.getElementById('k-g-v');
+      if (isLogged() && googleConnected()) {
+        var ems = gIdCache.emails;
+        if (gT) gT.textContent = 'جیمیل وصل است';
+        if (gS) gS.textContent = 'متصل شد به این حساب' +
+          (ems[0] ? ' · ' + ems[0] : '') +
+          (ems.length > 1 ? ' (+' + (ems.length - 1) + ' جیمیل دیگر)' : '');
+        if (gV) gV.textContent = '✅';
+        gRow2.style.cursor = 'default';
+        gRow2.setAttribute('aria-disabled', 'true');
+      } else {
+        if (gT) gT.textContent = 'اتصال جیمیل';
+        if (gS && s) gS.textContent = isTelegramAccount()
+          ? 'با جیمیل هم وارد همین حساب شو'
+          : (s.email || 'با جیمیل هم وارد همین حساب شو');
+        if (gV) gV.textContent = '';
+        gRow2.style.cursor = 'pointer';
+        gRow2.removeAttribute('aria-disabled');
+        /* identities not read yet (or stale): read once, repaint */
+        if (isLogged() && !gIdCache.inflight &&
+            (gIdCache.uid !== uid() || Date.now() - gIdCache.at >= 60000))
+          refreshGoogleIdentity(false).then(function () { paintAccount(); });
+      }
     }
     var tgT = document.getElementById('k-tg-t');
     if (tgT && !isLogged()) {
