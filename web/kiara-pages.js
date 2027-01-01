@@ -1631,7 +1631,7 @@
   /* ── updates: the market's job ──
      Store builds never download or install anything themselves; the
      button opens this app's page in Myket or Bazaar. */
-  var FALLBACK_VERSION = '0.10.39';
+  var FALLBACK_VERSION = '0.10.40';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();

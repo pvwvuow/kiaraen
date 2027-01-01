@@ -98,7 +98,7 @@ console.log("ok - privacy.html ships in web build + APK assets");
 
 // Account-switch guard: a different account must never inherit/upload the
 // previous account's local progress; guest (ownerless) progress still merges.
-for (const needle of ["m0.owner !== sess0.uid", "m.owner = s.uid",
+for (const needle of ["prevOwner !== sess0.uid", "m.owner = s.uid",
                       "meta().ts || bumpTs()"]) {
   if (!src.includes(needle)) { console.error("FAIL: account-switch guard missing", needle); process.exit(1); }
 }
