@@ -43,6 +43,7 @@ android {
         val market = projectProp("kiara.market") ?: "myket"
         require(market == "myket" || market == "bazaar") { "kiara.market must be myket or bazaar" }
         buildConfigField("String", "MARKET", "\"$market\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"466806192409-fnoijm86ptfsvhe2h2dop5ebgim13qpk.apps.googleusercontent.com\"")
 
         // Publishable Supabase values only (anon key is public-safe behind RLS).
         buildConfigField("String", "SUPABASE_URL", "\"${projectProp("kiara.supabase.url") ?: ""}\"")
@@ -260,6 +261,9 @@ ksp {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

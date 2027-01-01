@@ -14,9 +14,6 @@
   'use strict';
   var CFG = window.KIARA_CFG || null;
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
-  /* Telegram as a sign-in method is off: market builds must not depend on a
-     second app to get in. Linking the bot from settings stays optional. */
-  var TG_LOGIN = false;
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
       YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
@@ -551,8 +548,76 @@
     if (N && N.openExternal) { try { N.openExternal(url); return; } catch (e) {} }
     window.location.href = url; // web preview: same-tab redirect
   }
+
+  /* Native Google sign-in (Credential Manager popup inside the app,
+     Mohammad 2027-01-01): Android returns an ID token, Supabase
+     exchanges it (grant_type=id_token). link=true binds the Google
+     identity to the CURRENT account (link_identity + session token).
+     Resolves false only when native cannot work, so callers fall back
+     to the browser flow; a user cancel is NOT a fallback trigger. */
+  function nativeGoogle(link) {
+    if (!N || !N.googleSignIn) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (v) { if (!done) { done = true; resolve(v); } };
+      var timer = setTimeout(function () { finish(false); }, 120000);
+      window.__kiaraGoogleCb = function (json) {
+        clearTimeout(timer);
+        var r = null;
+        try { r = JSON.parse(json); } catch (e) {}
+        if (!r || !r.ok || !r.idToken) {
+          if (r && r.error === 'cancelled') {
+            if (K) K.toast('ورود با گوگل لغو شد');
+            finish(true); // handled: do not open the browser
+          } else finish(false);
+          return;
+        }
+        authBusy(true, link ? 'در حال وصل کردن جیمیل…' : 'در حال ورود با گوگل…');
+        var body = {provider: 'google', id_token: r.idToken, nonce: r.nonce || ''};
+        if (link) body.link_identity = true;
+        var linkUid = link ? uid() : '';
+        var send = function (at) {
+          return api('/auth/v1/token?grant_type=id_token',
+            {method: 'POST', body: JSON.stringify(body)}, at || undefined);
+        };
+        (link ? token().then(send) : send(null)).then(function (res) {
+          saveAuth(res);
+          if (link) {
+            diag('auth.google', true, 'linked-native');
+            authBusy(false);
+            if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+            paintAccount();
+            if (linkUid && uid() !== linkUid) afterAuth('in');
+          } else {
+            diag('auth.google', true, 'native');
+            afterAuth('in');
+          }
+          finish(true);
+        }).catch(function (e) {
+          authBusy(false);
+          var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
+          diag('auth.google', false, code || ('native-' + ((e && e.status) || 'net')));
+          if (K) K.toast(/already|exists/i.test(code + ' ' + (e && e.message || ''))
+            ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده'
+            : /manual_linking/i.test(code)
+              ? 'اتصال جیمیل هنوز روی سرور فعال نشده'
+              : (link ? 'وصل کردن جیمیل نشد؛ ' : 'ورود با گوگل نشد؛ ') +
+                whyFailed(e && e.status));
+          finish(true); // server answered: browser would hit the same wall
+        });
+      };
+      try { if (!N.googleSignIn()) { clearTimeout(timer); finish(false); } }
+      catch (e) { clearTimeout(timer); finish(false); }
+    });
+  }
   function signInGoogle() {
     if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    return nativeGoogle(false).then(function (handled) {
+      if (handled) return true;
+      return signInGoogleBrowser();
+    });
+  }
+  function signInGoogleBrowser() {
     var verifier = startPkce('google', 10); // 64 chars, RFC 7636 range
     var url = CFG.url + '/auth/v1/authorize?provider=google' +
       '&redirect_to=' + encodeURIComponent(REDIRECT) +
@@ -573,6 +638,12 @@
      manual_linking_disabled and we surface that honestly. */
   function linkGoogle() {
     if (!AUTH_OK || !isLogged() || rowIsBusy('s-google')) return Promise.resolve(false);
+    return nativeGoogle(true).then(function (handled) {
+      if (handled) return true;
+      return linkGoogleBrowser();
+    });
+  }
+  function linkGoogleBrowser() {
     rowBusy('s-google', 'k-g-s', 'در حال اتصال به گوگل…');
     var verifier = startPkce('link-google', 10);
     return token().then(function (at) {
@@ -1492,7 +1563,7 @@
     '#scr-login .kinfo,#scr-signup .kinfo,#scr-forgot .kinfo,#scr-reset .kinfo{font-size:25px;color:#7A5A00;background:rgba(255,183,0,.14);border-radius:24px;padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
     '#scr-login .kinfo.on,#scr-signup .kinfo.on,#scr-forgot .kinfo.on,#scr-reset .kinfo.on{display:block}',
     'html.kdark #scr-login .kinfo,html.kdark #scr-signup .kinfo,html.kdark #scr-forgot .kinfo,html.kdark #scr-reset .kinfo{color:#FFD97A;background:rgba(255,183,0,.12)}',
-    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
+    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
   ].join('\n');
   var MOON = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M20.7 15.1A8.8 8.8 0 0 1 9 3.4 9.3 9.3 0 1 0 20.7 15.1z"/></svg>';
   var USER = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M12 12.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8zm0 2.2c-4.1 0-7.6 2.4-7.6 5.4 0 .8.7 1.4 1.5 1.4h12.2c.8 0 1.5-.6 1.5-1.4 0-3-3.5-5.4-7.6-5.4z"/></svg>';
@@ -1534,7 +1605,7 @@
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>حساب نداری؟</p><button id="k-go-signup">بیا یه حساب بسازیم!</button></div>' +
           '<button class="kguest" id="k-guest">فعلاً بدون حساب ادامه بده</button>' +
@@ -1559,11 +1630,11 @@
             '<label class="klab" for="k-spass">رمز عبور (حداقل ۸ حرف)</label>' +
             '<input class="kin" id="k-spass" enterkeyhint="done" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
-            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
+            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
+            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
           '</div>' +
           '<div class="kalt"><p>قبلاً ثبت‌نام کردی؟</p><button id="k-go-login">ورود</button></div>' +
           '<button class="kguest" id="k-guest2">فعلاً بدون حساب ادامه بده</button>' +
@@ -1631,7 +1702,7 @@
     if (/same.*password|different from the old/i.test(m)) return 'رمز تازه باید با رمز قبلی فرق داشته باشه';
     if (/valid email|unable to validate/i.test(m)) return 'ایمیل معتبر نیست';
     if (/rate limit|Too many|only request this after|security purposes/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
-    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل امتحان کن';
+    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل یا تلگرام امتحان کن';
     if (/expired|invalid.*(token|link)/i.test(m)) return 'نشست یا لینک منقضی شده؛ دوباره تلاش کن';
     if (/email.*invalid|invalid.*email/i.test(m)) return 'ایمیل معتبر نیست';
     if (/Database error|saving error/i.test(m)) return 'خطای سرور؛ کمی بعد دوباره تلاش کن';
