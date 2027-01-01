@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.37';
+  var APP_VERSION = '0.10.38';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1388,6 +1388,7 @@
         if (!merged || uid() !== startUid) return false;
         return uploadState();
       }, function (e) {
+        Sync.lastErr = {status: (e && e.status) || 0};
         diag('sync.cloud', false, 'premerge', {status: (e && e.status) || 0});
         return false;
       });
@@ -1409,10 +1410,20 @@
       var desiredName = String(blob.name || s.name || '').trim().slice(0, 60);
       var desiredGoal = Math.floor(+blob.goal);
       var profileFields = {};
+      /* name/goal are a side copy (they are inside the blob too): their
+         failure must not report the progress upload as failed — that
+         blocked logout with «همگام‌سازی نشد» on every attempt */
+      var extraFailed = false;
+      function extra(job) {
+        return job.catch(function (e) {
+          extraFailed = true;
+          diag('sync.cloud', false, 'profile', {status: (e && e.status) || 0});
+        });
+      }
       if (desiredGoal >= 1 && desiredGoal <= 200) profileFields.daily_goal = desiredGoal;
       if (desiredName && desiredName !== Sync.lastName) {
         if (s.name !== desiredName) { s.name = desiredName; setSess(s); }
-        jobs.push(updateProfile({ data: { display_name: desiredName } }));
+        jobs.push(extra(updateProfile({ data: { display_name: desiredName } })));
         profileFields.display_name = desiredName;
       }
       if (Object.keys(profileFields).length) {
@@ -1422,7 +1433,7 @@
         var profTs = (blob.pts && +blob.pts.profile) || 0;
         var sig = desiredName + '|' + (profileFields.daily_goal || '') + '|' + profTs;
         if (sig !== Sync.lastProfileSig) {
-          jobs.push(pullProfileRow(s.uid).then(function (row) {
+          jobs.push(extra(pullProfileRow(s.uid).then(function (row) {
             var srvTs = row && row.updated_at ? Date.parse(row.updated_at) : 0;
             if (isFinite(srvTs) && srvTs > profTs && profTs > 0) {
               if (window.KL && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
@@ -1434,10 +1445,10 @@
               if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed');
               Sync.lastProfileSig = sig;
             });
-          }));
+          })));
         }
       }
-      return Promise.all(jobs).then(function () { Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
+      return Promise.all(jobs).then(function () { Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName && !extraFailed) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
   }
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
      could land out of order and revert profiles (no LWW there) */
@@ -2283,7 +2294,9 @@
             /* never trap the user in the account: progress stays on
                this phone under its owner, and the next tap signs out */
             window.__kLogoutForce = true;
-            K.toast('همگام‌سازی نشد؛ اینترنت رو چک کن. پیشرفتت روی گوشی می‌مونه؛ برای خروج دوباره بزن');
+            var st = (Sync.lastErr && Sync.lastErr.status) || 0;
+            K.toast('همگام‌سازی نشد' + (st ? ' (خطای ' + st + ')' : '؛ اینترنت رو چک کن') +
+              '. پیشرفتت روی گوشی می‌مونه؛ برای خروج دوباره بزن');
             return;
           }
           Sync.dirtyPush = false;
