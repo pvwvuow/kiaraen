@@ -551,8 +551,75 @@
     if (N && N.openExternal) { try { N.openExternal(url); return; } catch (e) {} }
     window.location.href = url; // web preview: same-tab redirect
   }
+  /* Native Google sign-in (Credential Manager popup inside the app,
+     Mohammad 2027-01-01): Android returns an ID token, Supabase
+     exchanges it (grant_type=id_token). link=true binds the Google
+     identity to the CURRENT account (link_identity + session token).
+     Resolves false only when native cannot work, so callers fall back
+     to the browser flow; a user cancel is NOT a fallback trigger. */
+  function nativeGoogle(link) {
+    if (!N || !N.googleSignIn) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (v) { if (!done) { done = true; resolve(v); } };
+      var timer = setTimeout(function () { finish(false); }, 120000);
+      window.__kiaraGoogleCb = function (json) {
+        clearTimeout(timer);
+        var r = null;
+        try { r = JSON.parse(json); } catch (e) {}
+        if (!r || !r.ok || !r.idToken) {
+          if (r && r.error === 'cancelled') {
+            if (K) K.toast('ورود با گوگل لغو شد');
+            finish(true); // handled: do not open the browser
+          } else finish(false);
+          return;
+        }
+        authBusy(true, link ? 'در حال وصل کردن جیمیل…' : 'در حال ورود با گوگل…');
+        var body = {provider: 'google', id_token: r.idToken, nonce: r.nonce || ''};
+        if (link) body.link_identity = true;
+        var linkUid = link ? uid() : '';
+        var send = function (at) {
+          return api('/auth/v1/token?grant_type=id_token',
+            {method: 'POST', body: JSON.stringify(body)}, at || undefined);
+        };
+        (link ? token().then(send) : send(null)).then(function (res) {
+          saveAuth(res);
+          if (link) {
+            diag('auth.google', true, 'linked-native');
+            authBusy(false);
+            if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+            paintAccount();
+            if (linkUid && uid() !== linkUid) afterAuth('in');
+          } else {
+            diag('auth.google', true, 'native');
+            afterAuth('in');
+          }
+          finish(true);
+        }).catch(function (e) {
+          authBusy(false);
+          var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
+          diag('auth.google', false, code || ('native-' + ((e && e.status) || 'net')));
+          if (K) K.toast(/already|exists/i.test(code + ' ' + (e && e.message || ''))
+            ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده'
+            : /manual_linking/i.test(code)
+              ? 'اتصال جیمیل هنوز روی سرور فعال نشده'
+              : (link ? 'وصل کردن جیمیل نشد؛ ' : 'ورود با گوگل نشد؛ ') +
+                whyFailed(e && e.status));
+          finish(true); // server answered: browser would hit the same wall
+        });
+      };
+      try { if (!N.googleSignIn()) { clearTimeout(timer); finish(false); } }
+      catch (e) { clearTimeout(timer); finish(false); }
+    });
+  }
   function signInGoogle() {
     if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    return nativeGoogle(false).then(function (handled) {
+      if (handled) return true;
+      return signInGoogleBrowser();
+    });
+  }
+  function signInGoogleBrowser() {
     var verifier = startPkce('google', 10); // 64 chars, RFC 7636 range
     var url = CFG.url + '/auth/v1/authorize?provider=google' +
       '&redirect_to=' + encodeURIComponent(REDIRECT) +
@@ -573,6 +640,12 @@
      manual_linking_disabled and we surface that honestly. */
   function linkGoogle() {
     if (!AUTH_OK || !isLogged() || rowIsBusy('s-google')) return Promise.resolve(false);
+    return nativeGoogle(true).then(function (handled) {
+      if (handled) return true;
+      return linkGoogleBrowser();
+    });
+  }
+  function linkGoogleBrowser() {
     rowBusy('s-google', 'k-g-s', 'در حال اتصال به گوگل…');
     var verifier = startPkce('link-google', 10);
     return token().then(function (at) {

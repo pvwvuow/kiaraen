@@ -39,6 +39,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.security.MessageDigest
+import java.security.SecureRandom
 import com.kiaraen.app.BuildConfig
 import com.kiaraen.app.R
 import com.kiaraen.app.core.Ads
@@ -588,6 +598,60 @@ class KiaraWebHost(private val activity: ComponentActivity) {
                 else -> "normal"
             }
             activity.runOnUiThread { TtsPlayer.speakQueue(app, words, r) }
+            return true
+        }
+
+
+        /** Native Google account picker (Credential Manager popup inside
+         *  the app, Mohammad 2027-01-01): returns a Google ID token to the
+         *  page via window.__kiaraGoogleCb(json). The page exchanges it
+         *  with Supabase (sign-in or link_identity); the token is never
+         *  logged or stored natively. Error codes let the page fall back
+         *  to the browser flow only when native cannot work. */
+        @JavascriptInterface
+        fun googleSignIn(): Boolean {
+            activity.runOnUiThread {
+                val rawNonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                    .joinToString("") { "%02x".format(it) }
+                val hashedNonce = MessageDigest.getInstance("SHA-256")
+                    .digest(rawNonce.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                val option = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                    .setAutoSelectEnabled(false)
+                    .setNonce(hashedNonce)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(option)
+                    .build()
+                activity.lifecycleScope.launch {
+                    val payload = try {
+                        val result = CredentialManager.create(activity)
+                            .getCredential(activity, request)
+                        val cred = result.credential
+                        if (cred is CustomCredential &&
+                            cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                            org.json.JSONObject()
+                                .put("ok", true).put("idToken", token).put("nonce", rawNonce)
+                        } else {
+                            org.json.JSONObject().put("ok", false).put("error", "unexpected")
+                        }
+                    } catch (e: GetCredentialCancellationException) {
+                        org.json.JSONObject().put("ok", false).put("error", "cancelled")
+                    } catch (e: NoCredentialException) {
+                        org.json.JSONObject().put("ok", false).put("error", "no-credential")
+                    } catch (e: GetCredentialException) {
+                        org.json.JSONObject().put("ok", false).put("error", "unavailable")
+                    } catch (e: Exception) {
+                        org.json.JSONObject().put("ok", false).put("error", "unavailable")
+                    }
+                    webView?.evaluateJavascript(
+                        "window.__kiaraGoogleCb && __kiaraGoogleCb(" +
+                            org.json.JSONObject.quote(payload.toString()) + ")", null)
+                }
+            }
             return true
         }
 
