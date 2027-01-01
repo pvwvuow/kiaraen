@@ -135,6 +135,9 @@ abstract class PrepareKiaraWeb : DefaultTask() {
         val dest = out.resolve("web")
         dest.resolve("m").mkdirs()
         var html = page.readText(Charsets.UTF_8).replace("\r\n", "\n")
+        // displayed version always follows versionName (the 16 MB page
+        // cannot be re-pushed for a one-line version bump)
+        html = html.replace(Regex("""(<span class="val" dir="ltr">)[0-9.]+(</span>)"""), "$1" + "0.10.35" + "$2")
 
         val patchFile = src.resolve("patches.json")
         if (patchFile.isFile) {
