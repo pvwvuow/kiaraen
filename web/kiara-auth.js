@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.36';
+  var APP_VERSION = '0.10.37';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -2182,10 +2182,8 @@
       var gV = document.getElementById('k-g-v');
       if (isLogged() && googleConnected()) {
         var ems = gIdCache.emails;
-        if (gT) gT.textContent = 'جیمیل وصل است';
-        if (gS) gS.textContent = 'متصل شد به این حساب' +
-          (ems[0] ? ' · ' + ems[0] : '') +
-          (ems.length > 1 ? ' (+' + (ems.length - 1) + ' جیمیل دیگر)' : '');
+        if (gT) gT.textContent = ems[0] || 'جیمیل';
+        if (gS) gS.textContent = ems.length > 1 ? '+' + (ems.length - 1) : '';
         if (gV) gV.textContent = '✅';
         gRow2.style.cursor = 'default';
         gRow2.setAttribute('aria-disabled', 'true');
