@@ -273,7 +273,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   const gradle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'build.gradle.kts'), 'utf8');
   const vn = (gradle.match(/versionName\s*=\s*"([^"]+)"/) || [])[1];
   const faVn = vn.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
-  for (const f of ['kiara-pages.js', 'kiara-auth.js']) { // kiara-app.html displayed version is rewritten at pack time from versionName (build.gradle.kts)
+  for (const f of ['kiara-pages.js', 'kiara-auth.js']) { // kiara-app.html displayed version rewritten at pack time
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'web', f), 'utf8');
     eq(src.includes(vn) || src.includes(faVn), true, `web version in ${f} matches versionName ${vn}`);
     eq(/نسخه‌ی [۰-۹]+\.[۰-۹]+\.[۰-۹]+/.test(src) && !src.includes('نسخه‌ی ' + faVn), false,
