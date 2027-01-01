@@ -94,7 +94,10 @@
       '<section class="kh-row" id="kh-review"><span class="tile soft">' + IC.phones + '</span>' +
         '<div class="meta"><b>مرور اشتباهات</b><span id="kh-review-s"></span>' +
         '<div class="kh-bar"><i id="kh-review-bar"></i></div></div>' +
-        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>';
+        '<span class="pct" id="kh-review-pct"></span><span class="chev">' + IC.chev + '</span></section>' +
+      '<section class="kh-row" id="kh-learned"><span class="tile">' + IC.book + '</span>' +
+        '<div class="meta"><b>مرور آموخته‌ها</b><span id="kh-learned-s"></span></div>' +
+        '<span class="chev">' + IC.chev + '</span></section>';
     scr.appendChild(el);
     function on(id, fn) { var n = document.getElementById(id); if (n) n.addEventListener('click', fn); }
     on('kh-bell', function () { go('remind'); });
@@ -113,12 +116,13 @@
       try { mc = KL.mistakeCount ? KL.mistakeCount() : 0; } catch (e) {}
       if (mc && KL.openMistakes) KL.openMistakes(); else go('review');
     });
+    on('kh-learned', function () { if (KL.openLearned) KL.openLearned(); });
     /* the cards/rows above are click-only sections: give keyboard and
        screen-reader users the same actions (nested buttons keep their
        own focus stop; Enter/Space only fires on the card itself) */
     [['kh-wotd', 'کلمه امروز، شروع یادگیری'], ['kh-flash', 'فلش‌کارت مرور'],
      ['kh-goal', 'هدف روزانه'], ['kh-lesson', 'ادامه یادگیری'],
-     ['kh-review', 'مرور اشتباهات'],
+     ['kh-review', 'مرور اشتباهات'], ['kh-learned', 'مرور آموخته‌ها'],
      ['kh-seeall', 'مشاهده همه مجموعه‌ها']].forEach(function (pair) {
       var n = document.getElementById(pair[0]);
       if (!n) return;
@@ -188,6 +192,8 @@
       set('kh-lesson-pct', fa(Math.round(read / totalW * 100)) + '٪');
       var mc = Object.keys(ST.m || {}).length;
       set('kh-review-s', mc ? fa(mc) + ' اشتباه برای مرور' : (s.due ? fa(s.due) + ' واژه منتظر مرور' : 'اشتباهی ثبت نشده'));
+      var lc = KL.learnedCount ? KL.learnedCount() : 0;
+      set('kh-learned-s', lc ? fa(lc) + ' واژه‌ای که یاد گرفتی' : 'بعد از قبولی در آزمون درس پر می‌شه');
       /* share of learned words without an active mistake; a fresh user
          has learned nothing, so the bar is 0% — never a fake 100% */
       var tot = s.learned || 0;

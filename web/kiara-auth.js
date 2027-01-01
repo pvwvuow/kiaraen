@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.38';
+  var APP_VERSION = '0.10.39';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1394,6 +1394,16 @@
       });
     });
   };
+  function markSynced(userId, at) {
+    var m = meta();
+    if (m.owner && m.owner !== userId) return;
+    m.synced = at;
+    try { localStorage.setItem(YKEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function allSynced() {
+    var m = meta();
+    return !!(m.ts && m.synced && m.synced >= m.ts);
+  }
   function uploadState() {
       var raw = null;
       try { raw = localStorage.getItem(STKEY); } catch (e) {}
@@ -1448,7 +1458,7 @@
           })));
         }
       }
-      return Promise.all(jobs).then(function () { Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName && !extraFailed) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
+      return Promise.all(jobs).then(function () { markSynced(s.uid, Date.parse(tsIso)); Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName && !extraFailed) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
   }
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
      could land out of order and revert profiles (no LWW there) */
@@ -1536,7 +1546,7 @@
     if (!isLogged() || Sync.tableOk === false) return;
     bumpTs(); Sync.dirtyPush = true;
     clearTimeout(Sync.pushT);
-    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); ensureBotSync(true); }, 2500);
+    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); ensureBotSync(true); }, 1200);
   };
   Sync.onStateSavedRetry = function () {
     clearTimeout(Sync.pushT);
@@ -1557,6 +1567,10 @@
       Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
   }
   window.addEventListener('pagehide', hiddenFlush);
+  window.addEventListener('online', function () {
+    if (isLogged() && Sync.tableOk !== false && (Sync.dirtyPush || !allSynced()))
+      Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
+  });
   window.addEventListener('beforeunload', hiddenFlush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) hiddenFlush(); });
 
@@ -2273,49 +2287,42 @@
          wiped it in the owner-mismatch guard */
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       if (loggingOut) return;
-      /* dirtyPush lives in memory only: after a restart it is false even
-         when the last session never reached the cloud, so also push when
-         nothing has been uploaded since the app opened */
+      /* Sync runs continuously, so signing out normally needs no upload.
+         Only when something is still pending do we give it a short moment;
+         after that we sign out anyway — the progress stays on this phone
+         under its owner (and is set aside if another account signs in),
+         and uploads the next time that account is used here. */
       var hasState = false;
       try { hasState = !!localStorage.getItem(STKEY); } catch (e) {}
-      if (!Sync.dirtyPush && hasState && !Sync.lastOkAt && Sync.tableOk !== false)
-        Sync.dirtyPush = true;
-      if (Sync.dirtyPush) {
-        if (window.__kLogoutForce) { window.__kLogoutForce = false; }
-        else {
-        K.toast('در حال همگام‌سازی پیشرفتت…');
+      var online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (hasState && online && Sync.tableOk !== false && (Sync.dirtyPush || !allSynced())) {
         loggingOut = true;
         var lb = document.querySelector('[data-logout]');
         busy(lb, true);
-        Sync.push().then(function (ok) {
-          loggingOut = false;
+        var left = false;
+        var leave = function () {
+          if (left) return;
+          left = true; loggingOut = false;
           busy(lb, false);
-          if (!ok) {
-            /* never trap the user in the account: progress stays on
-               this phone under its owner, and the next tap signs out */
-            window.__kLogoutForce = true;
-            var st = (Sync.lastErr && Sync.lastErr.status) || 0;
-            K.toast('همگام‌سازی نشد' + (st ? ' (خطای ' + st + ')' : '؛ اینترنت رو چک کن') +
-              '. پیشرفتت روی گوشی می‌مونه؛ برای خروج دوباره بزن');
-            return;
-          }
-          Sync.dirtyPush = false;
-          Sync.lastOkAt = Sync.lastOkAt || Date.now();
-          doLogout();
-        });
+          finishLogout();
+        };
+        Sync.push().then(leave, leave);
+        setTimeout(leave, LOGOUT_WAIT_MS);
         return;
-        }
       }
-      window.__kLogoutForce = false;
-      signOut();
-      setGuest(false);
-      K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
-      setTimeout(function () { location.reload(); }, 650);
+      finishLogout();
     } else {
       setGuest(false);
       K.go('login', false);
       K.toast('وارد حسابت شو یا بدون حساب ادامه بده');
     }
+  }
+  var LOGOUT_WAIT_MS = 2000;
+  function finishLogout() {
+    signOut();
+    setGuest(false);
+    K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
+    setTimeout(function () { location.reload(); }, 350);
   }
 
   /* ── global taps (registered BEFORE kiara-live's capture listener) ── */

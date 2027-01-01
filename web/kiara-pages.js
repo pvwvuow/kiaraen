@@ -424,6 +424,7 @@
       exId: 'r-ex', dotsId: 'r-dots', okId: 'r-ok', laterId: 'r-tom',
       doneId: null, doneAId: null, doneBId: null,
       pill: function () {
+        if (window.KL && KL.reviewLearned) return 'مرور آموخته‌ها';
         try { var d = KL._t.stats().due;
           return d ? fa(d) + ' کارت برای مرور' : 'مرور به‌روز است';
         } catch (e) { return 'مرور روزانه'; }
@@ -1630,7 +1631,7 @@
   /* ── updates: the market's job ──
      Store builds never download or install anything themselves; the
      button opens this app's page in Myket or Bazaar. */
-  var FALLBACK_VERSION = '0.10.38';
+  var FALLBACK_VERSION = '0.10.39';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();

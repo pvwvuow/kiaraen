@@ -1211,9 +1211,27 @@
   };
 
   /* ── review (spaced repetition) ── */
-  var reviewGen = 0;
+  var reviewGen = 0, learnedNext = false, learnedSeen = {};
+  function learnedWords() {
+    return Object.keys(ST.w).filter(function (en) { return isLearned(ST.w[en]); });
+  }
+  /* «مرور آموخته‌ها»: everything learned so far, 20 at a time, not only what
+     is due or wrong. Free practice: it never moves the schedule or pays. */
+  function startLearnedReview() {
+    var all = learnedWords();
+    if (!all.length) { K.toast('هنوز واژه‌ای یاد نگرفتی؛ آزمون یک درس رو قبول شو تا اینجا بیاد'); return false; }
+    var left = all.filter(function (en) { return !learnedSeen[en]; });
+    if (!left.length) { learnedSeen = {}; left = all; }
+    left.sort(function () { return Math.random() - 0.5; });
+    var arr = left.slice(0, 20).map(function (en) { learnedSeen[en] = 1; return cardOf(en); });
+    sess = {known: 0, coins: 0, practice: true, learned: true, words: null, unit: null};
+    K.setReview(arr, arr.length);
+    return true;
+  }
   function startReview() {
     reviewGen++;
+    KL.reviewLearned = learnedNext;
+    if (learnedNext) { learnedNext = false; return startLearnedReview(); }
     var t = today();
     var list = Object.keys(ST.w).filter(function (en) { return ST.w[en].d <= t; })
       .sort(function (a, b) { return ST.w[a].d - ST.w[b].d; });
@@ -1259,6 +1277,8 @@
         addMistake(w[0]);
       }
     }
+    /* in free practice a «بلد نیستم» still belongs in the mistakes list */
+    if (x && sess.learned && act !== 'ok') addMistake(w[0]);
     if (counted) { day().r++; goalCheck(); }
     if (rv + 1 >= total) {
       var gen = reviewGen;
@@ -2764,6 +2784,11 @@
   KL.duelMistakes = duelMistakes;
   KL.duelName = duelName;
   KL.startMistakesQuiz = startMistakesQuiz;
+  KL.learnedCount = function () { return learnedWords().length; };
+  KL.openLearned = function () {
+    if (!learnedWords().length) { startLearnedReview(); return; }
+    learnedNext = true; K.go('review'); learnedNext = false;
+  };
   KL.mistakeCount = mistakeCount;
   KL.mistakeSummary = mistakeSummary;
   KL.wrongCount = function (en) { en = normWord(en); return (ST.h && ST.h[en]) || (ST.m[en] ? ST.m[en].n : 0) || 0; };

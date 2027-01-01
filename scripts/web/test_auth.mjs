@@ -557,7 +557,8 @@ console.log("ok - telegram row reset + abort message guards");
 
 // audit next4: logout flushes pending push; profile patch failure is
 // recorded honestly and retried, never marked done.
-for (const needle of ["if (Sync.dirtyPush) {",
+for (const needle of ["(Sync.dirtyPush || !allSynced())",
+                      "Sync.push().then(leave, leave);",
                       "همگام‌سازی نشد",
                       "if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed')",
                       "Sync.lastProfileErr = e; return false;",
