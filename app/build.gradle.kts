@@ -361,14 +361,3 @@ androidComponents {
         variant.sources.res?.addGeneratedSourceDirectory(prepareKiaraIcon, PrepareKiaraIcon::resDir)
     }
 }
-android {
-    sourceSets {
-        getByName("main") {
-            res {
-                exclude("drawable-nodpi/ic_launcher_foreground.png")
-                exclude("mipmap-*/ic_launcher.png")
-                exclude("mipmap-*/ic_launcher_round.png")
-            }
-        }
-    }
-}
