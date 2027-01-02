@@ -59,6 +59,7 @@
         '<div class="kh-brand"><span class="tile">' + IC.book + '</span>' +
           '<span><b>kiara</b><small>انگلیسی آسان</small></span></div>' +
         '<div class="kh-top-left">' +
+          '<button class="kh-streak" data-hp-open aria-label="قلب‌ها">❤️<span data-hp-n></span></button>' +
           '<button class="kh-streak" id="kh-streak" aria-label="هدف روزانه و روزهای پیوسته">' + IC.flame + '<span>۰</span></button>' +
           '<button class="kh-bell" id="kh-bell" aria-label="یادآور">' + IC.bell + '</button>' +
         '</div></div>' +
@@ -175,6 +176,7 @@
     }
     var st = document.querySelector('#kh-streak span');
       if (st) st.textContent = fa(s.streak);
+      if (window.KL && KL.hearts) KL.hearts.paint();
       var books=T.bookList?T.bookList():[]; var totAll=books.reduce(function(a,b){return a+b.total;},0)||3600;
       set('kh-total-n', fa(s.learned)+' از '+fa(totAll)+' واژه');
       bar('kh-total-bar', s.learned/totAll*100);

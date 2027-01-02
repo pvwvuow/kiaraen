@@ -1137,3 +1137,15 @@ body.kiara-ad-loaded .kiara-adslot{display:block}
 .kp-leave .kp-crop-in h2{margin:0 0 10px}
 .kp-leave .kp-crop-in p{margin:0 0 18px;opacity:.85;font-size:14px}
 .kp-leave .kp-btn{min-width:0;font-size:14px}
+
+/* hearts */
+.kp-hp-pill{border:0;font:inherit;cursor:pointer}
+.kp-hp .kp-crop-in{width:min(340px,88vw);text-align:center}
+.kp-hp-row{font-size:28px;letter-spacing:3px;margin:8px 0 10px;direction:rtl}
+.kp-hp-msg{font-size:13px;font-weight:700;margin:0 0 10px;color:#9A7300}
+html.kdark .kp-hp-msg{color:#FFD34D}
+.kp-hp-msg:empty{display:none}
+.kp-hp .kp-crop-btns{flex-direction:column}
+.kp-hp .kp-btn:disabled{opacity:.6}
+.kp-hp .kp-btn.busy::before{content:"";width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:kp-hp-spin .8s linear infinite;display:inline-block;margin-inline-end:8px;vertical-align:-3px}
+@keyframes kp-hp-spin{to{transform:rotate(360deg)}}

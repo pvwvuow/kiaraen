@@ -85,14 +85,7 @@
     if (b) b.addEventListener('click', back);
   }
   function heartsHtml() {
-    return '<span class="kp-hearts">' + clay('heart') + clay('heart') + clay('heart') + '</span>';
-  }
-  function syncHearts(el, nativeSel) {
-    var imgs = $$(nativeSel + ' img');
-    $$('.kp-hearts img', el).forEach(function (im, i) {
-      var src = imgs[i];
-      im.classList.toggle('dim', !src || src.classList.contains('dim'));
-    });
+    return '<button type="button" class="kp-pill kp-hp-pill" data-hp-open aria-label="قلب‌ها">❤️ <b data-hp-n></b></button>';
   }
 
   /* ── learn / review: stacked flashcard, new composition ── */
@@ -479,7 +472,7 @@
       el._lastQ=qw;
       setText(el, '[data-pill-t]', txt(document.getElementById('q-pill')));
       setText(el, '[data-coin-t]', txt(document.getElementById('q-coin')));
-      syncHearts(el, '#q-hearts');
+      if (window.KL && KL.hearts) KL.hearts.paint();
       $$('#q-opts .opt').forEach(function (op, i) {
         if (!$('.kp-letter', op)) {
           var s = document.createElement('span');
@@ -1631,7 +1624,7 @@
   /* ── updates: the market's job ──
      Store builds never download or install anything themselves; the
      button opens this app's page in Myket or Bazaar. */
-  var FALLBACK_VERSION = '0.10.41';
+  var FALLBACK_VERSION = '0.10.42';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();

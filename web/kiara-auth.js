@@ -22,7 +22,7 @@
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.41';
+  var APP_VERSION = '0.10.42';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -1328,6 +1328,7 @@
               aw: plainObj(del.aw), m: plainObj(del.m)},
         actH: Array.isArray(blob.actH) ? blob.actH : null,
         ulegacy: plainObj(blob.ulegacy), badges: plainObj(blob.badges),
+        hp: plainObj(blob.hp).ts ? blob.hp : null,
         xd: (blob.xd && typeof blob.xd === 'object' && !Array.isArray(blob.xd))
           ? blob.xd : null,
         set: (blob.set && typeof blob.set === 'object' && !Array.isArray(blob.set))
