@@ -52,7 +52,7 @@
   {
     "name": "quiz-pool",
     "find": "QS = (words && words.length >= 4) ? buildQuiz(words, 5) : QSBASE;",
-    "replace": "if (words && words.length && words.length < 4){ if (window.KL && KL.toast) KL.toast('برای آزمون حداقل ۴ واژه لازم است'); return; }\n    if (!words && window.KL && KL.quizPool) words = KL.quizPool();\n    /* no demo fallback: a pool that cannot build 4-option questions\n       (duplicate/empty meanings, e.g. invented saved words) must not\n       become the prototype QSBASE quiz or a 1-option guaranteed pass */\n    QS = (words && words.length >= 4) ? buildQuiz(words, (window.KL && KL.quizSize) ? KL.quizSize(words) : 5) : [];\n    if (!QS.length){ if (window.KL && KL.toast) KL.toast('برای آزمون حداقل ۴ واژه با معنی متفاوت لازم است'); return; }"
+    "replace": "if (words && words.length && words.length < 4){ if (window.KL && KL.toast) KL.toast('برای آزمون، اول دست‌کم ۴ واژه بخون'); return; }\n    if (!words && window.KL && KL.quizPool) words = KL.quizPool();\n    /* no demo fallback: a pool that cannot build 4-option questions\n       (duplicate/empty meanings, e.g. invented saved words) must not\n       become the prototype QSBASE quiz or a 1-option guaranteed pass */\n    QS = (words && words.length >= 4) ? buildQuiz(words, (window.KL && KL.quizSize) ? KL.quizSize(words) : 5) : [];\n    if (!QS.length){ if (window.KL && KL.toast) KL.toast('برای آزمون حداقل ۴ واژه با معنی متفاوت لازم است'); return; }"
   },
   {
     "name": "topic-bookmark",
