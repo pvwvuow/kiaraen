@@ -92,7 +92,7 @@
 #khome .kh-card .ic .clay { width: 40px; height: 40px; }
 #khome .kh-card b { font-size: 15px; font-weight: 800; display: block; }
 #khome .kh-card span { font-size: 11.5px; color: #6E675A; font-weight: 600; display: block; margin-top: 3px; }
-#khome .kh-card .chev { position: absolute; bottom: 13px; left: 13px; color: #D8CFAF; }
+#khome .kh-card .chev { position: absolute; bottom: 13px; left: 13px; color: #968A63; }
 #khome .kh-card .chev svg { width: 15px; height: 15px; display: block; }
 #khome .kh-bar { height: 6px; border-radius: 99px; background: #F1EAD6; margin-top: 10px; overflow: hidden; }
 #khome .kh-bar i { display: block; height: 100%; border-radius: 99px; background: #FECE01; width: 0; transition: width .4s ease; }
@@ -113,7 +113,7 @@
 #khome .kh-row .meta b { font-size: 14.5px; font-weight: 800; display: block; }
 #khome .kh-row .meta span { font-size: 11.5px; color: #6E675A; font-weight: 600; }
 #khome .kh-row .pct { font-size: 12px; font-weight: 800; color: #6E675A; flex: none; }
-#khome .kh-row .chev { color: #D8CFAF; flex: none; }
+#khome .kh-row .chev { color: #968A63; flex: none; }
 #khome .kh-row .chev svg { width: 16px; height: 16px; display: block; }
 
 /* clay bottom nav: full colour when active, muted clay when not */

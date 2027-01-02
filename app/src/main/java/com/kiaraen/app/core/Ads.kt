@@ -6,13 +6,16 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.adivery.sdk.Adivery
 import com.adivery.sdk.AdiveryAdListener
 import com.adivery.sdk.AdiveryBannerAdView
+import com.adivery.sdk.AdiveryListener
 import com.adivery.sdk.BannerSize
+import com.kiaraen.app.BuildConfig
 
 /**
  * Adivery ads (Mohammad's panel, 2026-12-30). The banner overlays one
@@ -22,7 +25,12 @@ import com.adivery.sdk.BannerSize
  * with a frequency cap. Real (non-test) placements supplied by Mohammad 2026-12-30.
  */
 object Ads {
-    private const val APP_ID = "9dd5dbeb-8ea6-4bd7-87da-ec6f5fa386c9"
+    // Debug builds use Adivery's published test app and rewarded placement
+    // (docs.adivery.com/testing) so testing never counts on the real account.
+    private val APP_ID =
+        if (BuildConfig.DEBUG) "59c36ce3-7125-40a7-bd34-144e6906c796" else "9dd5dbeb-8ea6-4bd7-87da-ec6f5fa386c9"
+    private val REWARDED_PLACEMENT =
+        if (BuildConfig.DEBUG) "16414bae-368e-4904-b259-c5b89362206d" else "eddabe0e-2d02-4e99-8343-d991068c2c6a"
     private const val BANNER_PLACEMENT = "e377e3c5-e97b-47d2-a941-c69b3869bcdb"
     private const val INTERSTITIAL_PLACEMENT = "d1cf221b-25ac-4d1d-893c-768c3b39f2a2"
 
@@ -39,6 +47,7 @@ object Ads {
         sessionStartMs = System.currentTimeMillis()
         runCatching {
             Adivery.configure(context.applicationContext as Application, APP_ID)
+            Adivery.addGlobalListener(rewardedListener)
         }.onFailure { Log.w("KiaraAds", "configure failed", it) }
     }
 
@@ -85,7 +94,15 @@ object Ads {
             // touches pass through everywhere except on the banner itself
             isClickable = false
             isFocusable = false
-            addView(banner, FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt()))
+            // Pin to the physical top-left. Without a gravity the app's RTL
+            // layout starts the view at the RIGHT edge, and the translation
+            // below (measured from the left, like the page's rect) pushed it
+            // off screen on every phone wider than 320dp.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(
+                banner,
+                FrameLayout.LayoutParams((320*density).toInt(), (50*density).toInt(), Gravity.TOP or Gravity.LEFT),
+            )
         }
         loadBanner()
         return overlay
@@ -162,6 +179,72 @@ object Ads {
             bannerShown = true
             banner.post { banner.visibility = View.VISIBLE }
         }
+    }
+
+    /* ── rewarded ad (hearts) ── */
+    private const val REWARDED_WAIT_MS = 20_000L
+    private val rewardedHandler = Handler(Looper.getMainLooper())
+
+    // Main thread only. Non-null while the page waits for an answer.
+    private var rewardedEvent: ((String) -> Unit)? = null
+    private var rewardedShowing = false
+
+    private val rewardedListener = object : AdiveryListener() {
+        override fun onRewardedAdLoaded(placementId: String) {
+            rewardedHandler.post { if (placementId == REWARDED_PLACEMENT) showRewardedIfLoaded() }
+        }
+
+        override fun onRewardedAdClosed(placementId: String, isRewarded: Boolean) {
+            rewardedHandler.post {
+                if (placementId != REWARDED_PLACEMENT) return@post
+                finishRewarded(if (isRewarded) "rewarded" else "skipped")
+            }
+        }
+    }
+
+    fun prepareRewarded(activity: Activity) {
+        runCatching { Adivery.prepareRewardedAd(activity, REWARDED_PLACEMENT) }
+            .onFailure { Log.w("KiaraAds", "prepare rewarded failed", it) }
+    }
+
+    /**
+     * The learner asked for the ad. [event] gets "shown", then "rewarded"
+     * or "skipped"; or "unavailable" when none arrives in time.
+     */
+    fun showRewarded(activity: Activity, event: (String) -> Unit) {
+        activity.runOnUiThread {
+            rewardedHandler.removeCallbacksAndMessages(null)
+            rewardedEvent = event
+            rewardedShowing = false
+            prepareRewarded(activity)
+            rewardedHandler.postDelayed({
+                if (!rewardedShowing) finishRewarded("unavailable")
+            }, REWARDED_WAIT_MS)
+            showRewardedIfLoaded()
+        }
+    }
+
+    private fun showRewardedIfLoaded() {
+        val event = rewardedEvent ?: return
+        if (rewardedShowing) return
+        runCatching {
+            if (Adivery.isLoaded(REWARDED_PLACEMENT)) {
+                rewardedShowing = true
+                Adivery.showAd(REWARDED_PLACEMENT)
+                event("shown")
+            }
+        }.onFailure {
+            Log.w("KiaraAds", "show rewarded failed", it)
+            finishRewarded("unavailable")
+        }
+    }
+
+    private fun finishRewarded(result: String) {
+        val event = rewardedEvent ?: return
+        rewardedEvent = null
+        rewardedShowing = false
+        rewardedHandler.removeCallbacksAndMessages(null)
+        event(result)
     }
 
     fun prepareInterstitial(activity: Activity) {

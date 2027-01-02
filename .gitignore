@@ -27,3 +27,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# build outputs never go into the repo
+dist/

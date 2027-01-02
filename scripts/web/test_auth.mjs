@@ -98,7 +98,7 @@ console.log("ok - privacy.html ships in web build + APK assets");
 
 // Account-switch guard: a different account must never inherit/upload the
 // previous account's local progress; guest (ownerless) progress still merges.
-for (const needle of ["m0.owner !== sess0.uid", "m.owner = s.uid",
+for (const needle of ["prevOwner !== sess0.uid", "m.owner = s.uid",
                       "meta().ts || bumpTs()"]) {
   if (!src.includes(needle)) { console.error("FAIL: account-switch guard missing", needle); process.exit(1); }
 }
@@ -503,7 +503,7 @@ console.log("ok - recovery sync gate guards");
 for (const needle of ["var gen = ++tgGen, settled = false, inFlight = false",
                       "if (settled || gen !== tgGen || inFlight) return",
                       "Sync.pushChain", "Sync.pushOnce",
-                      "if (desiredName) Sync.lastName = desiredName",
+                      "if (desiredName && !extraFailed) Sync.lastName = desiredName",
                       "Sync.onStateSavedRetry"]) {
   if (!src.includes(needle)) {
     console.error("FAIL: audit guard missing", needle); process.exit(1);
@@ -557,8 +557,9 @@ console.log("ok - telegram row reset + abort message guards");
 
 // audit next4: logout flushes pending push; profile patch failure is
 // recorded honestly and retried, never marked done.
-for (const needle of ["if (Sync.dirtyPush) {",
-                      "همگام‌سازی نشد؛ اینترنت رو چک کن",
+for (const needle of ["(Sync.dirtyPush || !allSynced())",
+                      "Sync.push().then(leave, leave);",
+                      "همگام‌سازی نشد",
                       "if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed')",
                       "Sync.lastProfileErr = e; return false;",
                       "name:String((e&&e.name)||'')",

@@ -39,10 +39,20 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.security.MessageDigest
+import java.security.SecureRandom
 import com.kiaraen.app.BuildConfig
 import com.kiaraen.app.R
 import com.kiaraen.app.core.Ads
-import com.kiaraen.app.core.AppUpdater
+import com.kiaraen.app.core.Store
 import com.kiaraen.app.core.ReminderScheduler
 import com.kiaraen.app.core.TtsPlayer
 import com.kiaraen.app.data.local.AppPrefs
@@ -258,6 +268,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
         Ads.prepareInterstitial(activity)
+        Ads.prepareRewarded(activity)
         pageFrame.addView(
             wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -559,7 +570,6 @@ class KiaraWebHost(private val activity: ComponentActivity) {
     /** Called by the page (window.KiaraNative) on a background thread. */
     inner class Bridge {
         private val app: Context get() = activity.applicationContext
-        private val updateInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /** False = not queued; the page falls back to streamed audio. */
         @JavascriptInterface
@@ -592,10 +602,72 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             return true
         }
 
+
+        /** Native Google account picker (Credential Manager popup inside
+         *  the app, Mohammad 2027-01-01): returns a Google ID token to the
+         *  page via window.__kiaraGoogleCb(json). The page exchanges it
+         *  with Supabase (sign-in or link_identity); the token is never
+         *  logged or stored natively. Error codes let the page fall back
+         *  to the browser flow only when native cannot work. */
+        @JavascriptInterface
+        fun googleSignIn(): Boolean {
+            activity.runOnUiThread {
+                val rawNonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                    .joinToString("") { "%02x".format(it) }
+                val hashedNonce = MessageDigest.getInstance("SHA-256")
+                    .digest(rawNonce.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                val option = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                    .setAutoSelectEnabled(false)
+                    .setNonce(hashedNonce)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(option)
+                    .build()
+                activity.lifecycleScope.launch {
+                    val payload = try {
+                        val result = CredentialManager.create(activity)
+                            .getCredential(activity, request)
+                        val cred = result.credential
+                        if (cred is CustomCredential &&
+                            cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                            org.json.JSONObject()
+                                .put("ok", true).put("idToken", token).put("nonce", rawNonce)
+                        } else {
+                            org.json.JSONObject().put("ok", false).put("error", "unexpected")
+                        }
+                    } catch (e: GetCredentialCancellationException) {
+                        org.json.JSONObject().put("ok", false).put("error", "cancelled")
+                    } catch (e: NoCredentialException) {
+                        org.json.JSONObject().put("ok", false).put("error", "no-credential")
+                    } catch (e: GetCredentialException) {
+                        org.json.JSONObject().put("ok", false).put("error", "unavailable")
+                    } catch (e: Exception) {
+                        org.json.JSONObject().put("ok", false).put("error", "unavailable")
+                    }
+                    webView?.evaluateJavascript(
+                        "window.__kiaraGoogleCb && __kiaraGoogleCb(" +
+                            org.json.JSONObject.quote(payload.toString()) + ")", null)
+                }
+            }
+            return true
+        }
+
         /** Natural break (quiz/unit-test result): native caps decide. */
         @JavascriptInterface
         fun maybeShowInterstitialAd() {
             Ads.maybeShowInterstitial(activity)
+        }
+
+        /** The learner asked for hearts; the page hears back via KiaraRewarded. */
+        @JavascriptInterface
+        fun showRewardedAd() {
+            Ads.showRewarded(activity) { result ->
+                webView?.evaluateJavascript("window.KiaraRewarded && KiaraRewarded('$result')", null)
+            }
         }
 
         /** Page (re)loaded or came back: re-announce a loaded banner, else retry. */
@@ -711,16 +783,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
 
         @JavascriptInterface
         fun rate() {
-            activity.runOnUiThread {
-                val id = activity.packageName
-                try {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")))
-                } catch (e: ActivityNotFoundException) {
-                    openExternal(Uri.parse("https://play.google.com/store/apps/details?id=$id"))
-                } catch (t: Throwable) {
-                    // nothing to open on this phone
-                }
-            }
+            activity.runOnUiThread { Store.open(activity) }
         }
 
         @JavascriptInterface
@@ -775,167 +838,32 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         @JavascriptInterface
         fun appVersionCode(): Int = BuildConfig.VERSION_CODE
 
-        /**
-         * In-app update (GitHub Releases). Async: the answer lands in
-         * window.KiaraUpdate.onCheck(jsonString) — the WebView itself
-         * cannot download-to-install, so check/download/install all run
-         * natively and report progress back the same way.
-         */
+        /** Updates come from the market: open this app's page there. */
         @JavascriptInterface
-        fun checkUpdate() {
-            // An uncaught throw in this coroutine crashes the whole app
-            // (that is what "tap update → app closes" was). Every update
-            // step is journaled before it runs and failures answer the
-            // page instead of killing the process.
-            AppUpdater.journal(app, "check.start")
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-              try {
-                val payload = when (val r = AppUpdater.check()) {
-                    is AppUpdater.CheckResult.Found -> org.json.JSONObject()
-                        .put("ok", true)
-                        .put("release", r.release.toJson())
-                    AppUpdater.CheckResult.NoRelease -> org.json.JSONObject()
-                        .put("ok", true)
-                        .put("release", org.json.JSONObject.NULL)
-                        .put("currentVersion", BuildConfig.VERSION_NAME)
-                    is AppUpdater.CheckResult.Failed -> org.json.JSONObject()
-                        .put("ok", false)
-                        .put("message", r.messageFa)
-                        .put("currentVersion", BuildConfig.VERSION_NAME)
-                }
-                AppUpdater.journal(app, "check.done")
-                emitUpdateEvent("onCheck", payload)
-              } catch (t: Throwable) {
-                AppUpdater.journal(app, "check.fail:${t.javaClass.simpleName}")
-                emitUpdateEvent(
-                    "onCheck",
-                    org.json.JSONObject().put("ok", false)
-                        .put("message", "بررسی آپدیت نشد؛ دوباره تلاش کن")
-                        .put("currentVersion", BuildConfig.VERSION_NAME),
-                )
-              }
-            }
+        fun openStore() {
+            activity.runOnUiThread { Store.open(activity) }
         }
 
         @JavascriptInterface
-        fun downloadAndInstallUpdate(apkUrl: String?, apkName: String?, apkSize: Double) {
-            // Double-tap guard: two concurrent downloads into the same
-            // .part/dest corrupt each other. One at a time, ever.
-            if (!updateInFlight.compareAndSet(false, true)) {
-                emitUpdateEvent(
-                    "onInstall",
-                    org.json.JSONObject().put("ok", false)
-                        .put("message", "دانلود آپدیت در حال انجامه؛ صبر کن"),
-                )
-                return
-            }
-            val name = apkName.orEmpty().substringAfterLast('/')
-            if (!AppUpdater.isAllowedApkUrl(apkUrl) || !name.endsWith(".apk", true)) {
-                updateInFlight.set(false)
-                emitUpdateEvent(
-                    "onInstall",
-                    org.json.JSONObject().put("ok", false)
-                        .put("message", "لینک آپدیت معتبر نیست"),
-                )
-                return
-            }
-            AppUpdater.journal(app, "download.start")
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-              try {
-                val release = AppUpdater.ReleaseInfo(
-                    versionName = "",
-                    versionCode = null,
-                    tag = "",
-                    notes = "",
-                    apkUrl = apkUrl.orEmpty(),
-                    apkName = name,
-                    apkSize = apkSize.toLong(),
-                    prerelease = false,
-                )
-                val file = AppUpdater.download(app, release) { pct ->
-                    emitUpdateEvent(
-                        "onProgress",
-                        org.json.JSONObject().put("pct", pct),
-                    )
-                }
-                if (file == null) {
-                    AppUpdater.journal(app, "download.fail")
-                    emitUpdateEvent(
-                        "onInstall",
-                        org.json.JSONObject().put("ok", false)
-                            .put("message", "دانلود آپدیت نشد؛ اینترنت را چک کن و دوباره تلاش کن"),
-                    )
-                    return@launch
-                }
-                AppUpdater.journal(app, "download.done")
-                // install() preflights (APK parse + certs) — keep that
-                // off the main thread; only startActivity needs it, and
-                // AppUpdater.install is safe from any thread.
-                when (val r = AppUpdater.install(app, file)) {
-                    AppUpdater.InstallResult.InstallerOpened -> emitUpdateEvent(
-                        "onInstall",
-                        org.json.JSONObject().put("ok", true).put("state", "installer"),
-                    )
-                    AppUpdater.InstallResult.NeedsInstallPermission -> emitUpdateEvent(
-                        "onInstall",
-                        org.json.JSONObject().put("ok", false).put("state", "permission")
-                            .put(
-                                "message",
-                                "دانلود تمام شد؛ اجازهٔ نصب از کیارا را روشن کن و دوباره «نصب آپدیت» را بزن",
-                            ),
-                    )
-                    is AppUpdater.InstallResult.Failed -> emitUpdateEvent(
-                        "onInstall",
-                        org.json.JSONObject().put("ok", false).put("message", r.messageFa),
-                    )
-                }
-              } catch (t: Throwable) {
-                AppUpdater.journal(app, "update.fail:${t.javaClass.simpleName}")
-                emitUpdateEvent(
-                    "onInstall",
-                    org.json.JSONObject().put("ok", false)
-                        .put("message", "آپدیت نشد؛ دوباره تلاش کن یا فایل را دستی بگیر"),
-                )
-              } finally {
-                updateInFlight.set(false)
-              }
-            }
-        }
+        fun storeName(): String = Store.nameFa
+
+        @JavascriptInterface
+        fun storeUrl(): String = Store.webUrl
 
         /**
-         * Update journal + last crash from the previous run, consumed
-         * once: the page forwards them to /diag on launch, so a crash
-         * during update is visible server-side without Mohammad
-         * having to report or share anything.
+         * Last crash from the previous run, consumed once: the page
+         * forwards it to /diag on launch.
          */
         @JavascriptInterface
         fun consumeDiagJournal(): String {
-            val journal = AppUpdater.consumeJournal(app)
             val crash = runCatching {
                 val f = File(app.filesDir, "last_crash.txt")
                 if (f.isFile) f.readText().also { f.delete() } else ""
             }.getOrDefault("")
             return org.json.JSONObject()
-                .put("journal", journal)
+                .put("journal", "")
                 .put("crash", crash.take(2000))
                 .toString()
-        }
-
-        private fun emitUpdateEvent(fn: String, payload: org.json.JSONObject) {
-            val quoted = org.json.JSONObject.quote(payload.toString())
-            activity.runOnUiThread {
-                // evaluateJavascript on a destroyed WebView throws on the
-                // UI thread and crashes the app — progress callbacks can
-                // land after the activity/WebView is gone.
-                runCatching {
-                    if (!activity.isDestroyed) {
-                        webView?.evaluateJavascript(
-                            "window.KiaraUpdate && KiaraUpdate.$fn && KiaraUpdate.$fn($quoted)",
-                            null,
-                        )
-                    }
-                }
-            }
         }
 
         @JavascriptInterface

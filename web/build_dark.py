@@ -64,6 +64,13 @@ GOLD_KEEP = {"#fec60d", "#fece01", "#ffcf35", "#ffd34d", "#ffc24b", "#ff9a1f",
              "#f0a900", "#ffb700", "#fdce23", "#e7a902", "#ff6a00",
              "#ffb400", "#f5b301", "#ffc613", "#e4c55a", "#dfa806"}
 
+# Gold cards are "islands": the card and everything inside it keep the light
+# colours (dark ink on gold, white bubbles), so nothing there is re-mapped.
+ISLAND_CLASSES = ("kp-hero", "kp-auth-hero", "kp-profile-hero", "kp-prog-hero",
+                  "kp-goal-hero", "kp-time-hero", "kp-quiz-hero", "kp-help-hero",
+                  "kp-topic-hero", "kp-saved", "kp-bookpage-hero", "kh-wotd", "kd-hero")
+ISLAND = re.compile(r"\.(%s)(?![\w-])" % "|".join(ISLAND_CLASSES))
+
 # properties allowed into the dark layer (color-bearing only)
 BG_PROP = re.compile(r"^(background(-color|-image)?|border(-top|-right|-bottom|-left|-inline|-block)?(-color)?|box-shadow|fill|stroke|outline(-color)?|-webkit-text-decoration(-color)?|text-decoration-color|column-rule-color)$", re.I)
 FG_PROP = re.compile(r"^(color|text-shadow|caret-color|-webkit-text-fill-color|accent-color)$", re.I)
@@ -132,7 +139,7 @@ HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA = re.compile(r"rgba?\([^)]*\)")
 GOLD_BG = re.compile(
     r"background[^;]*(?:fec60d|fece01|ffcf35|ffd34d|ffc24b|ff9a1f|f0a900|ffb700|"
-    r"fdce23|e7a902|ff6a00|255,\s*207,\s*53|255,\s*206,\s*1|255,\s*195,\s*0|255,\s*183,\s*0)", re.I)
+    r"fdce23|e7a902|ff6a00|var\(--(?:kp-vivid|gold|ang)\b|255,\s*207,\s*53|255,\s*206,\s*1|255,\s*195,\s*0|255,\s*183,\s*0)", re.I)
 
 
 def split_decls(body: str):
@@ -179,6 +186,8 @@ def map_body(body: str, keep_ink: bool = False) -> str:
             continue
         prop, val = decl.split(":", 1)
         pname = prop.strip().lower()
+        if val.strip().lower().startswith("inherit"):
+            continue  # light rule already inherits; a stronger dark copy would beat button colours
         if pname.startswith("--"):
             if pname in ("--ink", "--mut", "--kp-ink", "--kp-mut", "--kp-amber"):
                 parts.append(prop.strip() + ":" + map_value(val, False))
@@ -199,9 +208,9 @@ def map_body(body: str, keep_ink: bool = False) -> str:
                 continue  # image plates identical in both themes (MANUAL filters)
             parts.append(prop.strip() + ":" + map_value(val, True))
         elif FG_PROP.match(pname):
-            if keep_ink:
-                continue  # gold surface: light-theme dark ink already correct
-            parts.append(prop.strip() + ":" + map_value(val, False))
+            # gold surface: say the light ink out loud, or a generic dark
+            # rule / inherited ivory would win over it
+            parts.append(prop.strip() + ":" + (val if keep_ink else map_value(val, False)))
         # everything else (layout/typography/motion) stays light-theme only
     return ";".join(parts)
 
@@ -210,8 +219,8 @@ def prefix_sel(sel: str):
     parts = []
     for p in sel.split(","):
         p = p.strip()
-        if not p or ".kdark" in p:
-            continue  # already authored for dark in its own sheet
+        if not p or ".kdark" in p or ISLAND.search(p):
+            continue  # authored for dark already, or part of a gold island
         if p in (":root", "html"):
             parts.append("html.kdark")
         elif p in ("body", "html body"):
@@ -281,6 +290,8 @@ def transform(css: str) -> str:
     return "\n".join(out)
 
 
+ISLAND_SEL = ", ".join("html.kdark ." + c for c in ISLAND_CLASSES)
+
 MANUAL = """
 /* ---- manual dark adjustments (glyphs, chrome) ---- */
 html.kdark { color-scheme: dark; }
@@ -291,6 +302,15 @@ html.kdark #scr-home .pill, html.kdark .gbtn, html.kdark #scr-quiz .qcoin,
 html.kdark .mseg button.on, html.kdark #scr-remind .mtime.on,
 html.kdark #scr-remind .mdays button.on { color: #29261F !important; }
 html.kdark svg[fill="#1C1A17"] { fill: #F0EDE5; }
+/* gold islands: light-theme variables and ink for everything inside */
+%ISLANDS% {
+  color: #1C1A17;
+  --ink: #1C1A17; --mut: #75705F;
+  --kp-ink: #1C1A17; --kp-mut: #8A8578; --kp-card: #FFF; --kp-bg: #FFFEF9;
+  --kp-line: #F1EAD6; --kp-soft: #FFF3D6; --kp-amber: #B57E00;
+}
+html.kdark .kp-hero svg[fill="#1C1A17"] { fill: #1C1A17; }
+html.kdark .kp-hero .chev { filter: none; }
 html.kdark #scr-words .vsearch .vbg {
   filter: invert(.9) hue-rotate(180deg) saturate(.55) brightness(.88) drop-shadow(rgba(0,0,0,.5) 0 12px 16px);
 }
@@ -326,7 +346,7 @@ def main() -> int:
     chunks = ["\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))]
     for name in SOURCES:
         chunks.append((ROOT / "web" / name).read_text(encoding="utf-8"))
-    dark = HEADER + "\n".join(transform(c) for c in chunks) + MANUAL
+    dark = HEADER + "\n".join(transform(c) for c in chunks) + MANUAL.replace("%ISLANDS%", ISLAND_SEL)
     # hard guard: geometry must never leak back into the dark layer
     bad = re.findall(r"(?<![-\w])(width|height|min-width|max-width|min-height|max-height|"
                      r"margin|padding|position|top|left|right|bottom|inset|font-size|"

@@ -14,12 +14,15 @@
   'use strict';
   var CFG = window.KIARA_CFG || null;
   var AUTH_OK = !!(CFG && CFG.url && CFG.anon && /^https:/.test(CFG.url));
+  /* Telegram as a sign-in method is off: market builds must not depend on a
+     second app to get in. Linking the bot from settings stays optional. */
+  var TG_LOGIN = false;
   var SKEY = 'kiara.auth.v1', GKEY = 'kiara.guest', DKEY = 'kiara.dark',
       YKEY = 'kiara.sync.v1', STKEY = 'kiara.v1', AKEY = 'kiara.adopted',
       PKEY = 'kiara.pkce.v1', TKEY = 'kiara.tgpending.v1', BKEY = 'kiara.botsync.v1', STASH = 'kiara.stash.', RKEY = 'kiara.recovery.v1';
   var BOT = (CFG && CFG.bot) || 'https://kiara-vocab-bot.stagmusic4.workers.dev';
   var REDIRECT = 'kiaraen://auth/callback';
-  var APP_VERSION = '0.10.32';
+  var APP_VERSION = '0.10.43';
   try {
     if (window.KiaraNative && KiaraNative.appVersion)
       APP_VERSION = String(KiaraNative.appVersion() || APP_VERSION);
@@ -126,6 +129,10 @@
   /* telegram-link cache is keyed by uid (declared here so setSess can
      invalidate it on account switch/logout, before its first use) */
   var tgLinkCache = {at: 0, row: null, uid: ''};
+  /* Google identity cache (Mohammad 2027-01-01): after linking, the
+     settings row still said «اتصال جیمیل» and a second Gmail could be
+     linked too. The row now reads the account's real identities. */
+  var gIdCache = {at: 0, uid: '', emails: null, inflight: null};
   function plainObj(x) { return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
 
@@ -186,6 +193,8 @@
        row must never paint (or sync) under the new account */
     if (tgLinkCache.uid && tgLinkCache.uid !== nextUid)
       tgLinkCache = {at: 0, row: null, uid: ''};
+    if (gIdCache.uid && gIdCache.uid !== nextUid)
+      gIdCache = {at: 0, uid: '', emails: null, inflight: null};
     try {
       if (ok) localStorage.setItem(SKEY, JSON.stringify(s));
       else localStorage.removeItem(SKEY);
@@ -240,7 +249,53 @@
         (r.user.user_metadata.display_name || r.user.user_metadata.full_name ||
          r.user.user_metadata.name)) || ''
     });
+    if (r.user && Array.isArray(r.user.identities))
+      noteGoogleIdentities(r.user.id || '', r.user.identities);
     return r;
+  }
+  function googleEmails(identities) {
+    var out = [];
+    (identities || []).forEach(function (id) {
+      if (!id || id.provider !== 'google') return;
+      var d = id.identity_data || {};
+      var em = d.email || id.email || '';
+      if (em && out.indexOf(em) < 0) out.push(em);
+      else if (!em && out.indexOf('') < 0) out.push('');
+    });
+    return out;
+  }
+  function noteGoogleIdentities(u, identities) {
+    gIdCache = {at: Date.now(), uid: u || uid(),
+      emails: googleEmails(identities), inflight: null};
+  }
+  /* Read the account's identities from Supabase (GET /auth/v1/user).
+     Cached 60s per uid; force=true after link/login. Resolves the
+     list of linked Google emails ('' when email unknown), or null
+     when it could not be read — callers must not link on null. */
+  function refreshGoogleIdentity(force) {
+    if (!AUTH_OK || !isLogged()) return Promise.resolve(null);
+    var u = uid();
+    if (!force && gIdCache.uid === u && gIdCache.emails &&
+        Date.now() - gIdCache.at < 60000)
+      return Promise.resolve(gIdCache.emails);
+    if (gIdCache.inflight && gIdCache.uid === u) return gIdCache.inflight;
+    var p = token().then(function (at) {
+      return api('/auth/v1/user', {method: 'GET'}, at);
+    }).then(function (user) {
+      if (uid() !== u) return null;
+      var emails = googleEmails(user && user.identities);
+      gIdCache = {at: Date.now(), uid: u, emails: emails, inflight: null};
+      return emails;
+    }).catch(function () {
+      if (gIdCache.uid === u) { gIdCache.inflight = null; gIdCache.at = Date.now(); }
+      return (gIdCache.uid === u) ? gIdCache.emails : null;
+    });
+    gIdCache.uid = u; gIdCache.inflight = p;
+    return p;
+  }
+  function googleConnected() {
+    return !!(gIdCache.emails && gIdCache.emails.length &&
+      gIdCache.uid === uid());
   }
   /* the server rejected the refresh token: tell the user now, instead of
      an unexplained jump to login on some later tap */
@@ -548,8 +603,76 @@
     if (N && N.openExternal) { try { N.openExternal(url); return; } catch (e) {} }
     window.location.href = url; // web preview: same-tab redirect
   }
+  /* Native Google sign-in (Credential Manager popup inside the app,
+     Mohammad 2027-01-01): Android returns an ID token, Supabase
+     exchanges it (grant_type=id_token). link=true binds the Google
+     identity to the CURRENT account (link_identity + session token).
+     Resolves false only when native cannot work, so callers fall back
+     to the browser flow; a user cancel is NOT a fallback trigger. */
+  function nativeGoogle(link) {
+    if (!N || !N.googleSignIn) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (v) { if (!done) { done = true; resolve(v); } };
+      var timer = setTimeout(function () { finish(false); }, 120000);
+      window.__kiaraGoogleCb = function (json) {
+        clearTimeout(timer);
+        var r = null;
+        try { r = JSON.parse(json); } catch (e) {}
+        if (!r || !r.ok || !r.idToken) {
+          if (r && r.error === 'cancelled') {
+            if (K) K.toast('ورود با گوگل لغو شد');
+            finish(true); // handled: do not open the browser
+          } else finish(false);
+          return;
+        }
+        authBusy(true, link ? 'در حال وصل کردن جیمیل…' : 'در حال ورود با گوگل…');
+        var body = {provider: 'google', id_token: r.idToken, nonce: r.nonce || ''};
+        if (link) body.link_identity = true;
+        var linkUid = link ? uid() : '';
+        var send = function (at) {
+          return api('/auth/v1/token?grant_type=id_token',
+            {method: 'POST', body: JSON.stringify(body)}, at || undefined);
+        };
+        (link ? token().then(send) : send(null)).then(function (res) {
+          saveAuth(res);
+          if (link) {
+            diag('auth.google', true, 'linked-native');
+            authBusy(false);
+            if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
+            refreshGoogleIdentity(true).then(function () { paintAccount(); });
+            paintAccount();
+            if (linkUid && uid() !== linkUid) afterAuth('in');
+          } else {
+            diag('auth.google', true, 'native');
+            afterAuth('in');
+          }
+          finish(true);
+        }).catch(function (e) {
+          authBusy(false);
+          var code = (e && e.body && (e.body.error_code || e.body.code)) || '';
+          diag('auth.google', false, code || ('native-' + ((e && e.status) || 'net')));
+          if (K) K.toast(/already|exists/i.test(code + ' ' + (e && e.message || ''))
+            ? 'این جیمیل قبلاً یه حساب جدا داره؛ پیشرفتت دست نخورده'
+            : /manual_linking/i.test(code)
+              ? 'اتصال جیمیل هنوز روی سرور فعال نشده'
+              : (link ? 'وصل کردن جیمیل نشد؛ ' : 'ورود با گوگل نشد؛ ') +
+                whyFailed(e && e.status));
+          finish(true); // server answered: browser would hit the same wall
+        });
+      };
+      try { if (!N.googleSignIn()) { clearTimeout(timer); finish(false); } }
+      catch (e) { clearTimeout(timer); finish(false); }
+    });
+  }
   function signInGoogle() {
     if (!AUTH_OK) return Promise.reject(new Error('supabase-not-configured'));
+    return nativeGoogle(false).then(function (handled) {
+      if (handled) return true;
+      return signInGoogleBrowser();
+    });
+  }
+  function signInGoogleBrowser() {
     var verifier = startPkce('google', 10); // 64 chars, RFC 7636 range
     var url = CFG.url + '/auth/v1/authorize?provider=google' +
       '&redirect_to=' + encodeURIComponent(REDIRECT) +
@@ -570,6 +693,27 @@
      manual_linking_disabled and we surface that honestly. */
   function linkGoogle() {
     if (!AUTH_OK || !isLogged() || rowIsBusy('s-google')) return Promise.resolve(false);
+    /* one Google identity per account: check the real identities
+       first — never let a second Gmail attach (Mohammad 2027-01-01) */
+    return refreshGoogleIdentity(true).then(function (emails) {
+      if (emails && emails.length) {
+        paintAccount();
+        if (K) K.toast('جیمیلت قبلاً به همین حساب وصل شده' +
+          (emails[0] ? ' (' + emails[0] + ')' : '') +
+          '؛ جیمیل دوم وصل نمی‌شه');
+        return true;
+      }
+      if (!emails) {
+        if (K) K.toast('وضعیت اتصال جیمیل رو نتونستم بخونم؛ اینترنت رو چک کن و دوباره تلاش کن');
+        return false;
+      }
+      return nativeGoogle(true).then(function (handled) {
+        if (handled) return true;
+        return linkGoogleBrowser();
+      });
+    });
+  }
+  function linkGoogleBrowser() {
     rowBusy('s-google', 'k-g-s', 'در حال اتصال به گوگل…');
     var verifier = startPkce('link-google', 10);
     return token().then(function (at) {
@@ -694,6 +838,7 @@
           if (K) K.toast('جیمیلت به همین حساب وصل شد ✅ حالا با هر دو وارد می‌شی');
           if (linkUid && uid() === linkUid) { // same account: nothing to reload
             authBusy(false);
+            refreshGoogleIdentity(true).then(function () { paintAccount(); });
             paintAccount();
             return true;
           }
@@ -1183,6 +1328,7 @@
               aw: plainObj(del.aw), m: plainObj(del.m)},
         actH: Array.isArray(blob.actH) ? blob.actH : null,
         ulegacy: plainObj(blob.ulegacy), badges: plainObj(blob.badges),
+        hp: plainObj(blob.hp).ts ? blob.hp : null,
         xd: (blob.xd && typeof blob.xd === 'object' && !Array.isArray(blob.xd))
           ? blob.xd : null,
         set: (blob.set && typeof blob.set === 'object' && !Array.isArray(blob.set))
@@ -1243,11 +1389,22 @@
         if (!merged || uid() !== startUid) return false;
         return uploadState();
       }, function (e) {
+        Sync.lastErr = {status: (e && e.status) || 0};
         diag('sync.cloud', false, 'premerge', {status: (e && e.status) || 0});
         return false;
       });
     });
   };
+  function markSynced(userId, at) {
+    var m = meta();
+    if (m.owner && m.owner !== userId) return;
+    m.synced = at;
+    try { localStorage.setItem(YKEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function allSynced() {
+    var m = meta();
+    return !!(m.ts && m.synced && m.synced >= m.ts);
+  }
   function uploadState() {
       var raw = null;
       try { raw = localStorage.getItem(STKEY); } catch (e) {}
@@ -1264,10 +1421,20 @@
       var desiredName = String(blob.name || s.name || '').trim().slice(0, 60);
       var desiredGoal = Math.floor(+blob.goal);
       var profileFields = {};
+      /* name/goal are a side copy (they are inside the blob too): their
+         failure must not report the progress upload as failed — that
+         blocked logout with «همگام‌سازی نشد» on every attempt */
+      var extraFailed = false;
+      function extra(job) {
+        return job.catch(function (e) {
+          extraFailed = true;
+          diag('sync.cloud', false, 'profile', {status: (e && e.status) || 0});
+        });
+      }
       if (desiredGoal >= 1 && desiredGoal <= 200) profileFields.daily_goal = desiredGoal;
       if (desiredName && desiredName !== Sync.lastName) {
         if (s.name !== desiredName) { s.name = desiredName; setSess(s); }
-        jobs.push(updateProfile({ data: { display_name: desiredName } }));
+        jobs.push(extra(updateProfile({ data: { display_name: desiredName } })));
         profileFields.display_name = desiredName;
       }
       if (Object.keys(profileFields).length) {
@@ -1277,7 +1444,7 @@
         var profTs = (blob.pts && +blob.pts.profile) || 0;
         var sig = desiredName + '|' + (profileFields.daily_goal || '') + '|' + profTs;
         if (sig !== Sync.lastProfileSig) {
-          jobs.push(pullProfileRow(s.uid).then(function (row) {
+          jobs.push(extra(pullProfileRow(s.uid).then(function (row) {
             var srvTs = row && row.updated_at ? Date.parse(row.updated_at) : 0;
             if (isFinite(srvTs) && srvTs > profTs && profTs > 0) {
               if (window.KL && KL.adoptProfile) { try { KL.adoptProfile(row); } catch (e) {} }
@@ -1289,10 +1456,10 @@
               if (!ok) throw Sync.lastProfileErr || new Error('profile patch failed');
               Sync.lastProfileSig = sig;
             });
-          }));
+          })));
         }
       }
-      return Promise.all(jobs).then(function () { Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
+      return Promise.all(jobs).then(function () { markSynced(s.uid, Date.parse(tsIso)); Sync.lastErr = null; Sync.seen = {uid: s.uid, at: Date.parse(tsIso)}; if (desiredName && !extraFailed) Sync.lastName = desiredName; Sync.lastOkAt = Date.now(); diag('sync.cloud',true,'push'); return true; }).catch(function (e) { Sync.lastErr = {status: (e && e.status) || 0}; diag('sync.cloud',false,'push',{status:(e&&e.status)||0,name:String((e&&e.name)||'').slice(0,40),msg:String((e&&e.body&&(e.body.code||e.body.message))||(e&&e.message)||'').slice(0,80),online:typeof navigator==='undefined'?true:!!navigator.onLine}); return false; });
   }
   /* serialize pushes: overlapping debounce/hidden/pull/botSync pushes
      could land out of order and revert profiles (no LWW there) */
@@ -1380,7 +1547,7 @@
     if (!isLogged() || Sync.tableOk === false) return;
     bumpTs(); Sync.dirtyPush = true;
     clearTimeout(Sync.pushT);
-    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); ensureBotSync(true); }, 2500);
+    Sync.pushT = setTimeout(function () { Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; else if (Sync.dirtyPush) Sync.onStateSavedRetry(); }); ensureBotSync(true); }, 1200);
   };
   Sync.onStateSavedRetry = function () {
     clearTimeout(Sync.pushT);
@@ -1401,6 +1568,10 @@
       Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
   }
   window.addEventListener('pagehide', hiddenFlush);
+  window.addEventListener('online', function () {
+    if (isLogged() && Sync.tableOk !== false && (Sync.dirtyPush || !allSynced()))
+      Sync.push().then(function (ok) { if (ok) Sync.dirtyPush = false; });
+  });
   window.addEventListener('beforeunload', hiddenFlush);
   document.addEventListener('visibilitychange', function () { if (document.hidden) hiddenFlush(); });
 
@@ -1489,7 +1660,7 @@
     '#scr-login .kinfo,#scr-signup .kinfo,#scr-forgot .kinfo,#scr-reset .kinfo{font-size:25px;color:#7A5A00;background:rgba(255,183,0,.14);border-radius:24px;padding:20px 28px;margin-bottom:26px;display:none;line-height:1.7}',
     '#scr-login .kinfo.on,#scr-signup .kinfo.on,#scr-forgot .kinfo.on,#scr-reset .kinfo.on{display:block}',
     'html.kdark #scr-login .kinfo,html.kdark #scr-signup .kinfo,html.kdark #scr-forgot .kinfo,html.kdark #scr-reset .kinfo{color:#FFD97A;background:rgba(255,183,0,.12)}',
-    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
+    '#scr-login .kforgot{display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px}'
   ].join('\n');
   var MOON = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M20.7 15.1A8.8 8.8 0 0 1 9 3.4 9.3 9.3 0 1 0 20.7 15.1z"/></svg>';
   var USER = '<svg class="mic" viewBox="0 0 24 24" fill="#1C1A17"><path d="M12 12.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8zm0 2.2c-4.1 0-7.6 2.4-7.6 5.4 0 .8.7 1.4 1.5 1.4h12.2c.8 0 1.5-.6 1.5-1.4 0-3-3.5-5.4-7.6-5.4z"/></svg>';
@@ -1531,7 +1702,7 @@
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
+            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
           '</div>' +
           '<div class="kalt"><p>حساب نداری؟</p><button id="k-go-signup">بیا یه حساب بسازیم!</button></div>' +
           '<button class="kguest" id="k-guest">فعلاً بدون حساب ادامه بده</button>' +
@@ -1556,11 +1727,11 @@
             '<label class="klab" for="k-spass">رمز عبور (حداقل ۸ حرف)</label>' +
             '<input class="kin" id="k-spass" enterkeyhint="done" type="password" minlength="8" autocomplete="new-password" placeholder="••••••••">' +
             '<button class="kbtn" id="k-sgo">ساختن حساب</button>' +
-            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:var(--gold-d);cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
+            '<button class="kforgot" id="k-resend" style="display:block;width:100%;text-align:center;background:none;border:0;padding:16px 0 4px;font-family:inherit;font-size:26px;font-weight:700;color:#8A6100;cursor:pointer;text-decoration:underline;text-underline-offset:6px">ایمیل تأیید نرسید؟ دوباره بفرست</button>' +
             '<div class="kdiv">یا</div>' +
             '<div class="k-tg-status"></div>' +
             '<button class="ksoc k-google">' + GLOGO + 'ورود با گوگل</button>' +
-            '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' +
+            (TG_LOGIN ? '<button class="ksoc k-telegram">' + TGLOGO + 'ورود با تلگرام</button>' : '') +
           '</div>' +
           '<div class="kalt"><p>قبلاً ثبت‌نام کردی؟</p><button id="k-go-login">ورود</button></div>' +
           '<button class="kguest" id="k-guest2">فعلاً بدون حساب ادامه بده</button>' +
@@ -1628,7 +1799,7 @@
     if (/same.*password|different from the old/i.test(m)) return 'رمز تازه باید با رمز قبلی فرق داشته باشه';
     if (/valid email|unable to validate/i.test(m)) return 'ایمیل معتبر نیست';
     if (/rate limit|Too many|only request this after|security purposes/i.test(m)) return 'چند بار تلاش کردی؛ کمی صبر کن';
-    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل یا تلگرام امتحان کن';
+    if (/Signups? (are )?(not allowed|disabled)/i.test(m)) return 'ثبت‌نام فعلاً بسته است؛ با گوگل امتحان کن';
     if (/expired|invalid.*(token|link)/i.test(m)) return 'نشست یا لینک منقضی شده؛ دوباره تلاش کن';
     if (/email.*invalid|invalid.*email/i.test(m)) return 'ایمیل معتبر نیست';
     if (/Database error|saving error/i.test(m)) return 'خطای سرور؛ کمی بعد دوباره تلاش کن';
@@ -1669,7 +1840,11 @@
   function afterAuth(kind) {
     setGuest(false);
     var sess0 = getSess(), m0 = meta();
-    if (sess0 && sess0.uid && m0.owner && m0.owner !== sess0.uid) {
+    /* back into the account that was just left: restore it and park the
+       guest's progress. A different account takes guest progress as before. */
+    var prevOwner = m0.owner ||
+      (sess0 && m0.leftUid && m0.leftUid === sess0.uid ? 'guest' : '');
+    if (sess0 && sess0.uid && prevOwner && prevOwner !== sess0.uid) {
       // A different account on this phone must never inherit (or upload)
       // the previous account's local progress. Guest progress has no owner
       // and still merges into the first account, as intended.
@@ -1678,7 +1853,7 @@
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       var mine = null;
       try {
-        stashPut(m0.owner, localStorage.getItem(STKEY));
+        stashPut(prevOwner, localStorage.getItem(STKEY));
         mine = localStorage.getItem(STASH + sess0.uid);
       } catch (e) {}
       try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
@@ -1703,7 +1878,7 @@
       return;
     }
     if (sess0 && sess0.uid && !m0.owner) {
-      m0.owner = sess0.uid;
+      m0.owner = sess0.uid; delete m0.leftUid;
       try { localStorage.setItem(YKEY, JSON.stringify(m0)); } catch (e) {}
     }
     sessionStorage.removeItem(AKEY);
@@ -1716,6 +1891,7 @@
       authBusy(false);
       /* signed out / switched while syncing: nothing to announce */
       if (s && uid() !== s.uid) return;
+      refreshGoogleIdentity(true).then(function () { paintAccount(); });
       if (K) { K.go('home', false); K.toast(kind === 'up' ? 'حسابت ساخته شد؛ خوش اومدی!' : 'خوش برگشتی!'); }
       /* auth change must not kill the banner until restart */
       if (window.KiaraAdsRefresh) { try { KiaraAdsRefresh(); } catch (e) {} }
@@ -2031,10 +2207,29 @@
     var gRow2 = document.getElementById('s-google');
     if (gRow2) {
       gRow2.style.display = isLogged() ? '' : 'none';
+      var gT = document.getElementById('k-g-t');
       var gS = document.getElementById('k-g-s');
-      if (gS && s) gS.textContent = isTelegramAccount()
-        ? 'با جیمیل هم وارد همین حساب شو'
-        : (s.email || 'با جیمیل هم وارد همین حساب شو');
+      var gV = document.getElementById('k-g-v');
+      if (isLogged() && googleConnected()) {
+        var ems = gIdCache.emails;
+        if (gT) gT.textContent = ems[0] || 'جیمیل';
+        if (gS) gS.textContent = ems.length > 1 ? '+' + (ems.length - 1) : '';
+        if (gV) gV.textContent = '✅';
+        gRow2.style.cursor = 'default';
+        gRow2.setAttribute('aria-disabled', 'true');
+      } else {
+        if (gT) gT.textContent = 'اتصال جیمیل';
+        if (gS && s) gS.textContent = isTelegramAccount()
+          ? 'با جیمیل هم وارد همین حساب شو'
+          : (s.email || 'با جیمیل هم وارد همین حساب شو');
+        if (gV) gV.textContent = '';
+        gRow2.style.cursor = 'pointer';
+        gRow2.removeAttribute('aria-disabled');
+        /* identities not read yet (or stale): read once, repaint */
+        if (isLogged() && !gIdCache.inflight &&
+            (gIdCache.uid !== uid() || Date.now() - gIdCache.at >= 60000))
+          refreshGoogleIdentity(false).then(function () { paintAccount(); });
+      }
     }
     var tgT = document.getElementById('k-tg-t');
     if (tgT && !isLogged()) {
@@ -2097,47 +2292,71 @@
          wiped it in the owner-mismatch guard */
       if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
       if (loggingOut) return;
-      /* dirtyPush lives in memory only: after a restart it is false even
-         when the last session never reached the cloud, so also push when
-         nothing has been uploaded since the app opened */
+      /* Sync runs continuously, so signing out normally needs no upload.
+         Only when something is still pending do we give it a short moment;
+         after that we sign out anyway — the progress stays on this phone
+         under its owner (and is set aside if another account signs in),
+         and uploads the next time that account is used here. */
       var hasState = false;
       try { hasState = !!localStorage.getItem(STKEY); } catch (e) {}
-      if (!Sync.dirtyPush && hasState && !Sync.lastOkAt && Sync.tableOk !== false)
-        Sync.dirtyPush = true;
-      if (Sync.dirtyPush) {
-        if (window.__kLogoutForce) { window.__kLogoutForce = false; }
-        else {
-        K.toast('در حال همگام‌سازی پیشرفتت…');
+      var online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (hasState && online && Sync.tableOk !== false && (Sync.dirtyPush || !allSynced())) {
         loggingOut = true;
         var lb = document.querySelector('[data-logout]');
         busy(lb, true);
-        Sync.push().then(function (ok) {
-          loggingOut = false;
+        var left = false;
+        var leave = function () {
+          if (left) return;
+          left = true; loggingOut = false;
           busy(lb, false);
-          if (!ok) {
-            /* never trap the user in the account: progress stays on
-               this phone under its owner, and the next tap signs out */
-            window.__kLogoutForce = true;
-            K.toast('همگام‌سازی نشد؛ اینترنت رو چک کن. پیشرفتت روی گوشی می‌مونه؛ برای خروج دوباره بزن');
-            return;
-          }
-          Sync.dirtyPush = false;
-          Sync.lastOkAt = Sync.lastOkAt || Date.now();
-          doLogout();
-        });
+          finishLogout();
+        };
+        Sync.push().then(leave, leave);
+        setTimeout(leave, LOGOUT_WAIT_MS);
         return;
-        }
       }
-      window.__kLogoutForce = false;
-      signOut();
-      setGuest(false);
-      K.toast('از حساب خارج شدی؛ پیشرفتت روی همین گوشی موند');
-      setTimeout(function () { location.reload(); }, 650);
+      finishLogout();
     } else {
       setGuest(false);
       K.go('login', false);
       K.toast('وارد حسابت شو یا بدون حساب ادامه بده');
     }
+  }
+  var LOGOUT_WAIT_MS = 2000;
+  /* Signing out really leaves the account (Mohammad 2027-01-01): a guest
+     used to keep seeing it, and guest study flowed back into it. The
+     account's data is set aside under its uid and returns at next sign-in;
+     the guest gets its own separate progress (STASH + 'guest'). */
+  function splitOnLogout(userId) {
+    if (!userId) return;
+    if (window.KL && KL.flushSave) { try { KL.flushSave(); } catch (e) {} }
+    var guest = null;
+    try {
+      var raw = localStorage.getItem(STKEY);
+      if (raw) {
+        stashPut(userId, raw);
+        if (!localStorage.getItem(STASH + userId)) return; /* never drop unsaved work */
+      }
+      guest = localStorage.getItem(STASH + 'guest');
+    } catch (e) { return; }
+    try { sessionStorage.setItem('kiara.tombstone', '1'); } catch (e) {}
+    [STKEY, BKEY, AKEY].forEach(function (k) {
+      try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {}
+    });
+    try { sessionStorage.removeItem('kiara.mergeAfterPull'); } catch (e) {}
+    try {
+      if (guest) { localStorage.setItem(STKEY, guest); localStorage.removeItem(STASH + 'guest'); }
+    } catch (e) {}
+    if (N && N.saveBackup) { try { N.saveBackup(guest || ''); } catch (e) {} }
+    try { localStorage.setItem(YKEY, JSON.stringify({leftUid: userId})); } catch (e) {}
+  }
+  function finishLogout() {
+    var leaving = uid();
+    signOut();
+    splitOnLogout(leaving);
+    setGuest(false);
+    K.toast('از حساب خارج شدی');
+    setTimeout(function () { location.reload(); }, 350);
   }
 
   /* ── global taps (registered BEFORE kiara-live's capture listener) ── */
