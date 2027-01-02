@@ -1610,7 +1610,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '57', 'gradle versionCode 57');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '58', 'gradle versionCode 58');
   eq(auth.includes('KiaraNative.appVersionCode() : 34'), true,
     'diag fallback versionCode is current');
 }
