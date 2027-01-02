@@ -87,7 +87,7 @@
   {
     "name": "quiz-override",
     "find": "function startQuiz(words, title){",
-    "replace": "function startQuiz(words, title){\n    /* kiara-live: a mistakes-review quiz brings its own prepared questions */\n    if (window.KL && KL.quizOverride){ var _kq = KL.quizOverride(words, title);\n      if (_kq && _kq.length){\n        QS = _kq;\n        document.querySelector('#scr-quiz .shead b').textContent = title || 'آزمون سریع';\n        qi = 0; qok = 0; qheart = 3; qcoin = 0;\n        document.getElementById('q-done').classList.remove('on');\n        document.querySelector('#scr-quiz .qcard').style.display = 'flex';\n        document.getElementById('q-opts').style.display = 'flex';\n        document.querySelector('#scr-quiz .qmeta').style.display = 'flex';\n        renderQ(); go('quiz'); return;\n      } }"
+    "replace": "function startQuiz(words, title){\n    if (window.KL && KL.heartsGate && !KL.heartsGate()) return;\n    /* kiara-live: a mistakes-review quiz brings its own prepared questions */\n    if (window.KL && KL.quizOverride){ var _kq = KL.quizOverride(words, title);\n      if (_kq && _kq.length){\n        QS = _kq;\n        document.querySelector('#scr-quiz .shead b').textContent = title || 'آزمون سریع';\n        qi = 0; qok = 0; qheart = 3; qcoin = 0;\n        document.getElementById('q-done').classList.remove('on');\n        document.querySelector('#scr-quiz .qcard').style.display = 'flex';\n        document.getElementById('q-opts').style.display = 'flex';\n        document.querySelector('#scr-quiz .qmeta').style.display = 'flex';\n        renderQ(); go('quiz'); return;\n      } }"
   },
   {
     "name": "typo-zaban-amuz",
@@ -139,5 +139,15 @@
     "name": "navmap-duel",
     "find": "colls:'words', level:'words'};",
     "replace": "colls:'words', level:'words', duel:'home'};"
+  },
+  {
+    "name": "quiz-hearts-hold",
+    "find": "function qAdvance(){",
+    "replace": "function qAdvance(){\n    if (window.KL && KL.heartsHold){ var _hg = qgen, _hi = qi;\n      if (KL.heartsHold(qi + 1 >= QS.length, function(){ if (_hg === qgen && _hi === qi) qAdvance(); })) return; }"
+  },
+  {
+    "name": "quiz-hearts-live",
+    "find": "'اشتباه بود ❌ · قلب باقی‌مانده: ' + fa(Math.max(0, qheart));",
+    "replace": "'اشتباه بود ❌ · قلب باقی‌مانده: ' + fa(window.KL && KL.hearts ? KL.hearts.count() : Math.max(0, qheart));"
   }
 ]

@@ -1310,6 +1310,183 @@
     }
     return pool;
   };
+  /* ── hearts (Mohammad 2026-12-31): five shared by every quiz, a wrong
+     answer costs one, one returns every three hours; a rewarded ad gives
+     two, at most three ads a day. State is one number — the moment all
+     five are full again — so devices and the bot merge it by newest
+     change. Kept per device too: signing out never refills. */
+  var HP_MAX = 5, HP_REGEN = 3 * 3600000, HP_AD = 2, HP_AD_DAY = 3;
+  var HP_KEY = 'kiara.hearts.v1';
+  function hpNum(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0; }
+  function hpNorm(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var ad = o.ad && typeof o.ad === 'object' ? o.ad : {};
+    return {f: hpNum(o.f), ts: hpNum(o.ts),
+      ad: {d: hpNum(ad.d), n: Math.min(HP_AD_DAY, hpNum(ad.n))}};
+  }
+  function hpMerge(a, b) {
+    a = hpNorm(a); b = hpNorm(b);
+    if (!a || !b) return a || b;
+    var win = b.ts > a.ts ? b : a;
+    var ad = a.ad.d === b.ad.d ? {d: a.ad.d, n: Math.max(a.ad.n, b.ad.n)}
+      : (a.ad.d > b.ad.d ? a.ad : b.ad);
+    return {f: win.f, ts: win.ts, ad: {d: ad.d, n: ad.n}};
+  }
+  function hpRead() {
+    var dev = null;
+    try { dev = JSON.parse(localStorage.getItem(HP_KEY) || 'null'); } catch (e) {}
+    var r = hpMerge(dev, ST.hp) || {f: 0, ts: 0, ad: {d: 0, n: 0}};
+    /* a clock that ran ahead must not lock the hearts for days */
+    r.f = Math.min(r.f, Date.now() + HP_MAX * HP_REGEN);
+    return r;
+  }
+  function hpStore(r) {
+    ST.hp = r;
+    try { localStorage.setItem(HP_KEY, JSON.stringify(r)); } catch (e) {}
+  }
+  function hpCount() {
+    var left = hpRead().f - Date.now();
+    return left <= 0 ? HP_MAX : Math.max(0, HP_MAX - Math.ceil(left / HP_REGEN));
+  }
+  function hpAdsLeft() {
+    var ad = hpRead().ad;
+    return HP_AD_DAY - (ad.d === today() ? ad.n : 0);
+  }
+  function hpChange(r) { r.ts = Date.now(); hpStore(r); dirty(); hpPaint(); }
+  function hpLose() {
+    if (hpCount() <= 0) return;
+    var r = hpRead();
+    r.f = Math.max(Date.now(), r.f) + HP_REGEN;
+    hpChange(r);
+  }
+  function hpReward() {
+    var r = hpRead(), t = today();
+    r.f = Math.max(0, r.f - HP_AD * HP_REGEN);
+    r.ad = {d: t, n: Math.min(HP_AD_DAY, (r.ad.d === t ? r.ad.n : 0) + 1)};
+    hpChange(r);
+  }
+  function hpClock(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    function two(n) { return (n < 10 ? fa(0) : '') + fa(n); }
+    return fa(Math.floor(s / 3600)) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60);
+  }
+  function hpPaint() {
+    var n = fa(hpCount());
+    $$('[data-hp-n]').forEach(function (el) { if (el.textContent !== n) el.textContent = n; });
+  }
+
+  var hpBox = null, hpAd = {pending: false, shown: false, t: 0, msg: ''};
+  function hpQuizOn() {
+    var q = $('#scr-quiz');
+    return !!(q && q.classList && q.classList.contains('on'));
+  }
+  function hpClose() {
+    if (!hpBox) return;
+    var box = hpBox; hpBox = null;
+    clearInterval(box._tick);
+    if (box.parentNode) box.parentNode.removeChild(box);
+    window.__kiaraCloseLeave = null;
+  }
+  function hpExitQuiz() {
+    if (!hpQuizOn()) return;
+    leaveOk = true;
+    try { K.go('home'); } finally { leaveOk = false; }
+  }
+  /* opts.resume: a quiz is waiting behind the dialog */
+  function hpOpen(opts) {
+    opts = opts || {};
+    if (hpBox || window.__kiaraCloseLeave || !document.body) return;
+    var box = hpBox = document.createElement('div');
+    box.className = 'kp-crop kp-hp';
+    box.innerHTML = '<div class="kp-crop-in" role="alertdialog" aria-modal="true">' +
+      '<h2></h2><div class="kp-hp-row" aria-hidden="true"></div><p></p>' +
+      '<div class="kp-hp-msg" role="status"></div><div class="kp-crop-btns">' +
+      '<button class="kp-btn" data-ad></button>' +
+      '<button class="kp-btn alt" data-x></button></div></div>';
+    document.body.appendChild(box);
+    var adBtn = box.querySelector('[data-ad]'), xBtn = box.querySelector('[data-x]');
+    box._paint = function () {
+      var n = hpCount(), ads = hpAdsLeft();
+      box.querySelector('h2').textContent = n ? 'قلب‌ها' : 'قلب‌هات تموم شد';
+      box.querySelector('.kp-hp-row').textContent =
+        new Array(n + 1).join('❤️') + new Array(HP_MAX - n + 1).join('🤍');
+      box.querySelector('p').textContent = (n < HP_MAX
+        ? 'قلب بعدی تا ' + hpClock((hpRead().f - Date.now()) % HP_REGEN || HP_REGEN) + ' دیگه. '
+        : 'قلب‌هات کامله. ') + 'هر جواب اشتباه یک قلب کم می‌کنه و هر ۳ ساعت یکی برمی‌گرده.';
+      box.querySelector('.kp-hp-msg').textContent = hpAd.msg;
+      var can = n <= HP_MAX - HP_AD && ads > 0;
+      adBtn.style.display = n >= HP_MAX ? 'none' : '';
+      adBtn.disabled = hpAd.pending || !can;
+      adBtn.classList.toggle('busy', hpAd.pending);
+      adBtn.textContent = hpAd.pending ? 'در حال آماده‌کردن تبلیغ…'
+        : !ads ? 'تبلیغ‌های امروزت تموم شد'
+        : !can ? 'تبلیغ وقتی ' + fa(HP_MAX - HP_AD) + ' قلب یا کمتر داری'
+        : 'دیدن تبلیغ: ' + fa(HP_AD) + ' قلب (امروز ' + fa(ads) + ' بار)';
+      xBtn.textContent = !opts.resume ? 'بستن' : n ? 'ادامه‌ی آزمون' : 'خروج از آزمون';
+    };
+    adBtn.addEventListener('click', hpRequestAd);
+    xBtn.addEventListener('click', function () {
+      var go = hpCount() > 0;
+      hpClose();
+      if (!opts.resume) return;
+      if (go) opts.resume(); else hpExitQuiz();
+    });
+    /* Android back (and a forced screen change) */
+    window.__kiaraCloseLeave = function () {
+      hpClose();
+      if (opts.resume) setTimeout(hpExitQuiz, 0);
+      return true;
+    };
+    if (!hpAd.pending) hpAd.msg = '';
+    box._tick = setInterval(function () { box._paint(); hpPaint(); }, 1000);
+    box._paint();
+  }
+  function hpAdEnd(msg) {
+    hpAd.pending = false; hpAd.shown = false; hpAd.msg = msg;
+    clearTimeout(hpAd.t);
+    if (hpBox) hpBox._paint();
+  }
+  function hpRequestAd() {
+    if (hpAd.pending || hpAdsLeft() <= 0 || hpCount() > HP_MAX - HP_AD) return;
+    var nat = window.KiaraNative;
+    if (!nat || !nat.showRewardedAd) return hpAdEnd('تبلیغ روی این نسخه در دسترس نیست.');
+    if (window.navigator && navigator.onLine === false)
+      return hpAdEnd('اینترنت وصل نیست؛ وصل شو و دوباره بزن.');
+    hpAd.pending = true; hpAd.shown = false; hpAd.msg = '';
+    hpAd.t = setTimeout(function () {
+      if (!hpAd.shown) hpAdEnd('تبلیغ آماده نشد؛ کمی بعد دوباره امتحان کن.');
+    }, 25000);
+    if (hpBox) hpBox._paint();
+    try { nat.showRewardedAd(); }
+    catch (e) { hpAdEnd('تبلیغ باز نشد؛ دوباره امتحان کن.'); }
+  }
+  window.KiaraRewarded = function (ev) {
+    if (!hpAd.pending) return;
+    if (ev === 'shown') { hpAd.shown = true; clearTimeout(hpAd.t); return; }
+    if (ev === 'rewarded') { hpReward(); hpAdEnd(fa(HP_AD) + ' قلب گرفتی!'); return; }
+    hpAdEnd(ev === 'skipped' ? 'تبلیغ رو تا آخر ندیدی، برای همین قلبی اضافه نشد.'
+      : 'الان تبلیغی موجود نیست؛ کمی بعد دوباره امتحان کن.');
+  };
+
+  /* startQuiz asks first (placement never costs or needs hearts) */
+  KL.heartsGate = function () {
+    if (placement || hpCount() > 0) return true;
+    hpOpen();
+    return false;
+  };
+  /* qAdvance asks before the next question; the last one just finishes */
+  KL.heartsHold = function (last, resume) {
+    if (placement || last || hpCount() > 0 || !document.body) return false;
+    hpOpen({resume: resume});
+    return true;
+  };
+  KL.hearts = {count: hpCount, adsLeft: hpAdsLeft, open: hpOpen, paint: hpPaint, merge: hpMerge};
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest && e.target.closest('[data-hp-open]');
+    if (t) hpOpen();
+  });
+  if (document.body) { setTimeout(hpPaint, 0); setInterval(hpPaint, 15000); }
+
   KL.quizSize = function (words) { return Math.min(placement ? 12 : TEST_Q, words.length); };
   KL.isPlacement = function () { return placement; };
   KL.onAnswer = function (q, ok) {
@@ -1321,16 +1498,16 @@
        unit this flips its tick to ❌ until the mistakes test is passed */
     if (x && !ok && !placement) x.d = Math.min(x.d || today(), today());
     /* placement is a diagnostic — unseen bank words are not «mistakes» to review */
-    if (!ok && !placement) addMistake(q.w);
+    if (!ok && !placement) { addMistake(q.w); hpLose(); }
     fx(ok ? 'ok' : 'bad');
     dirty();
   };
   /* v0.8.0 learning gate + v0.9.0 bot alignment:
      - unit test (immediate, 10Q, pass >= 7): pass earns ✅⭐ and forgives the
-       unit's mistakes; fail leaves ❌. Hearts do not gate a test.
+       unit's mistakes; fail leaves ❌. Hearts do not decide a test's result.
      - mistakes test (pass >= 70%): the ONLY way a ❌ tick returns; forgives
        the tested words. Fail forgives nothing.
-     - ordinary quiz: completed (hearts left) pays «learned»/SM-2 advance for
+     - ordinary quiz: completed pays «learned»/SM-2 advance for
        correct answers and forgives their mistakes — except tick-blockers
        (words of a passed unit), which only the mistakes test forgives. */
   KL.onQuizDone = function (okN, total, coins) {
@@ -1355,11 +1532,10 @@
           KiaraNative.maybeShowInterstitialAd();
       } catch (e) {}
     }, 1500);
-    var hs = $$('#q-hearts img'), dim = $$('#q-hearts img.dim');
-    var completed = hs.length ? dim.length < hs.length : true;
+    /* running out of hearts holds the quiz before its next question, so
+       a quiz that reaches this point was finished */
+    var completed = true;
     var kind0 = qkind;
-    /* hearts exhausted on an ordinary quiz = not completed: no coins/XP/
-       stats/streak. Unit/mistakes tests ignore hearts by design. */
     var pays = kind0 !== 'quiz' || completed;
     var coinAward = pays ? quizCoinAward(coins) : 0;
     /* result screen must promise only what was actually paid (daily cap
@@ -2435,6 +2611,7 @@
         actH: Array.isArray(ST.actH) ? ST.actH.slice() : null,
         ulegacy: JSON.parse(JSON.stringify(ST.ulegacy || {})),
         badges: JSON.parse(JSON.stringify(ST.badges || {})),
+        hp: ST.hp ? JSON.parse(JSON.stringify(ST.hp)) : null,
         xd: ST.xd ? JSON.parse(JSON.stringify(ST.xd)) : null,
         set: {sound: !!ST.set.sound, rate: ST.set.rate, auto: !!ST.set.auto,
           ts: (ST.pts && ST.pts.set) || 0},
@@ -2726,6 +2903,10 @@
       if (!ST.name && typeof pr.name === 'string') ST.name = pr.name.trim().slice(0, 60);
       if (ST.goal === 10 && typeof pr.goal === 'number' &&
           pr.goal >= 1 && pr.goal <= 200 && pr.goal !== 10) ST.goal = Math.floor(pr.goal);
+    }
+    if (ex.hp) {
+      var hp = hpMerge(hpRead(), ex.hp);
+      hpStore(hp); hpPaint();
     }
     var exSet = plainObj(ex.set), setTs = +exSet.ts;
     if (isFinite(setTs) && setTs > ST.pts.set) {

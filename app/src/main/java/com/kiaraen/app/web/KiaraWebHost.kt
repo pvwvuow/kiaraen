@@ -268,6 +268,7 @@ class KiaraWebHost(private val activity: ComponentActivity) {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
         Ads.prepareInterstitial(activity)
+        Ads.prepareRewarded(activity)
         pageFrame.addView(
             wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -659,6 +660,14 @@ class KiaraWebHost(private val activity: ComponentActivity) {
         @JavascriptInterface
         fun maybeShowInterstitialAd() {
             Ads.maybeShowInterstitial(activity)
+        }
+
+        /** The learner asked for hearts; the page hears back via KiaraRewarded. */
+        @JavascriptInterface
+        fun showRewardedAd() {
+            Ads.showRewarded(activity) { result ->
+                webView?.evaluateJavascript("window.KiaraRewarded && KiaraRewarded('$result')", null)
+            }
         }
 
         /** Page (re)loaded or came back: re-announce a loaded banner, else retry. */

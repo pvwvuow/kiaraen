@@ -552,7 +552,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('QUIZ_COIN_CAP = 120'), true,
     'quiz coins capped per day like quiz XP');
   eq(live.includes("kind0 !== 'quiz' || completed"), true,
-    'hearts-exhausted ordinary quiz pays no coins/XP/stats');
+    'an ordinary quiz pays only once completed');
   eq(live.includes('total >= 10 && okN === total'), true,
     'perfect/star needs a full 10-question quiz');
   eq(live.includes('LV.indexOf(ST.lvl) >= 1'), false,
@@ -1610,7 +1610,7 @@ eq(ST.u['b1u01'].p, 0, 'newer fail replaces the tick');
   eq(live.includes('t !== sayWant'), true,
     'sayFailed ignores late failure for an older word');
   const gradle = read('app/build.gradle.kts');
-  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '55', 'gradle versionCode 55');
+  eq((gradle.match(/versionCode = (\d+)/) || [])[1], '56', 'gradle versionCode 56');
   eq(auth.includes('KiaraNative.appVersionCode() : 34'), true,
     'diag fallback versionCode is current');
 }
