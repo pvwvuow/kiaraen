@@ -37,8 +37,8 @@ android {
         applicationId = "com.kiaraen.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 57
-        versionName = "0.10.43"
+        versionCode = 58
+        versionName = "0.10.44"
 
         val market = projectProp("kiara.market") ?: "myket"
         require(market == "myket" || market == "bazaar") { "kiara.market must be myket or bazaar" }
@@ -137,7 +137,7 @@ abstract class PrepareKiaraWeb : DefaultTask() {
         var html = page.readText(Charsets.UTF_8).replace("\r\n", "\n")
         // displayed version always follows versionName (the 16 MB page
         // cannot be re-pushed for a one-line version bump)
-        html = html.replace(Regex("""(<span class="val" dir="ltr">)[0-9.]+(</span>)"""), "$1" + "0.10.43" + "$2")
+        html = html.replace(Regex("""(<span class="val" dir="ltr">)[0-9.]+(</span>)"""), "$1" + "0.10.44" + "$2")
 
         val patchFile = src.resolve("patches.json")
         if (patchFile.isFile) {
@@ -306,3 +306,63 @@ dependencies {
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// ── launcher icon (v0.10.44) ────────────────────────────────────────────────
+// Approved icon master lives as base64 JPEG text (app/icon-src/icon.jpg.b64)
+// so it can travel through text-only pushes; PNG densities are generated
+// into res/ at build time. Yellow field, Kiara head, subtle wide white glow.
+abstract class PrepareKiaraIcon : DefaultTask() {
+    @get:InputFile abstract val srcFile: RegularFileProperty
+    @get:OutputDirectory abstract val resDir: DirectoryProperty
+    @TaskAction fun gen() {
+        val bytes = java.util.Base64.getMimeDecoder().decode(srcFile.get().asFile.readText().trim())
+        val master = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
+        fun scaled(img: java.awt.image.BufferedImage, size: Int): java.awt.image.BufferedImage {
+            val out = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            val g = out.createGraphics()
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            g.drawImage(img, 0, 0, size, size, null); g.dispose(); return out
+        }
+        fun write(img: java.awt.image.BufferedImage, rel: String) {
+            val f = resDir.get().asFile.resolve(rel); f.parentFile.mkdirs()
+            javax.imageio.ImageIO.write(img, "png", f)
+        }
+        // adaptive background: vertical gradient sampled from master left edge
+        val bg = java.awt.image.BufferedImage(432, 432, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val bgG = bg.createGraphics()
+        for (y in 0 until 432) {
+            val srcY = (y.toDouble() / 432 * master.height).toInt().coerceIn(0, master.height - 1)
+            bgG.color = java.awt.Color(master.getRGB(4, srcY)); bgG.fillRect(0, y, 432, 1)
+        }
+        bgG.dispose(); write(bg, "drawable-nodpi/ic_launcher_background.png")
+        // adaptive foreground: master inset to 300/432 so the head stays in
+        // the launcher safe zone, edges feathered into the background
+        val fg = java.awt.image.BufferedImage(432, 432, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val inner = scaled(master, 300)
+        val g2 = fg.createGraphics(); g2.drawImage(inner, 66, 66, null); g2.dispose()
+        for (y in 0 until 432) for (x in 0 until 432) {
+            val d = minOf(x - 66, 365 - x, y - 66, 365 - y)
+            if (d in 0..11) {
+                val argb = fg.getRGB(x, y)
+                val a = ((argb ushr 24) and 0xFF) * (d + 1) / 12
+                fg.setRGB(x, y, (a shl 24) or (argb and 0xFFFFFF))
+            }
+        }
+        write(fg, "drawable-nodpi/ic_launcher_foreground.png")
+        // legacy densities
+        val sizes = mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96, "xxhdpi" to 144, "xxxhdpi" to 192)
+        for ((dpi, size) in sizes) {
+            write(scaled(master, size), "mipmap-$dpi/ic_launcher.png")
+            val round = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            val rg = round.createGraphics()
+            rg.clip = java.awt.geom.Ellipse2D.Float(0f, 0f, size.toFloat(), size.toFloat())
+            rg.drawImage(scaled(master, size), 0, 0, null); rg.dispose()
+            write(round, "mipmap-$dpi/ic_launcher_round.png")
+        }
+    }
+}
+val prepareKiaraIcon = tasks.register<PrepareKiaraIcon>("prepareKiaraIcon") {
+    srcFile.set(layout.projectDirectory.file("icon-src/icon.jpg.b64"))
+    resDir.set(layout.projectDirectory.dir("src/main/res"))
+}
+tasks.named("preBuild") { dependsOn(prepareKiaraIcon) }
