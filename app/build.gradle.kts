@@ -313,7 +313,7 @@ dependencies {
 // into res/ at build time. Yellow field, Kiara head, subtle wide white glow.
 abstract class PrepareKiaraIcon : DefaultTask() {
     @get:InputFile abstract val srcFile: RegularFileProperty
-    @get:Internal abstract val resDir: DirectoryProperty
+    @get:OutputDirectory abstract val resDir: DirectoryProperty
     @TaskAction fun gen() {
         val bytes = java.util.Base64.getMimeDecoder().decode(srcFile.get().asFile.readText().trim())
         val master = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
@@ -355,6 +355,20 @@ abstract class PrepareKiaraIcon : DefaultTask() {
 }
 val prepareKiaraIcon = tasks.register<PrepareKiaraIcon>("prepareKiaraIcon") {
     srcFile.set(layout.projectDirectory.file("icon-src/icon.jpg.b64"))
-    resDir.set(layout.projectDirectory.dir("src/main/res"))
 }
-tasks.named("preBuild") { dependsOn(prepareKiaraIcon) }
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(prepareKiaraIcon, PrepareKiaraIcon::resDir)
+    }
+}
+android {
+    sourceSets {
+        getByName("main") {
+            res {
+                exclude("drawable-nodpi/ic_launcher_foreground.png")
+                exclude("mipmap-*/ic_launcher.png")
+                exclude("mipmap-*/ic_launcher_round.png")
+            }
+        }
+    }
+}
