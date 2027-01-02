@@ -1295,20 +1295,18 @@
   /* ── quiz ── */
   var placement = false, qlog = [], qkind = 'quiz', lastKind = 'quiz', mTargets = [];
   var lastPlacement = false, quizFromLesson = false, lastFromLesson = false;
+  /* the quick test asks only about words the learner has met (read on a
+     card, saved or answered). It used to fill up from unread unit words
+     when fewer than four were «learned» — a quiz on words never shown,
+     which then also made the lesson skip their cards. Too few words
+     means no quiz yet. */
   KL.quizPool = function () {
-    var ws = Object.keys(ST.w).filter(function (en) {
-        /* invented manual words enter at rp=1: until a real review
-           (rp>=2, the stats learned gate) they must not form a
-           degenerate perfect-quiz pool */
-        return ST.w[en].b >= 1 && (IX[en] || (ST.w[en].rp || 0) >= 2);
-      })
-      .map(function (en) { return [en, ST.w[en].f || (IX[en] ? IX[en].e[2] : '')]; });
-    if (ws.length >= 4) return ws;
-    var pos = currentPos(), pool = [];
-    for (var u = Math.max(1, pos.unit - 2); u <= pos.unit; u++) {
-      unitEntries(pos.book, u).forEach(function (e) { pool.push([e.lemma, e.fa]); });
-    }
-    return pool;
+    return Object.keys(ST.w).filter(function (en) {
+      /* invented manual words (rp=1) wait for a real review first */
+      return IX[en] || (ST.w[en].rp || 0) >= 2;
+    }).map(function (en) {
+      return [en, (IX[en] && IX[en].e[2]) || ST.w[en].f || ''];
+    }).filter(function (x) { return x[1]; });
   };
   /* ── hearts (Mohammad 2026-12-31): five shared by every quiz, a wrong
      answer costs one, one returns every three hours; a rewarded ad gives

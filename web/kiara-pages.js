@@ -384,7 +384,7 @@
     buildFlash('learn', {
       title: 'یادگیری', sub: '', icon: 'book', pillIcon: 'cards', bookmark: true, nav: true, adSlot: true,
       hint: 'برای دیدن معنی، کارت را لمس کن', ok: 'بلدم', okIcon: 'check',
-      later: 'بلد نیستم', laterIcon: 'clock', doneA: 'آزمون سریع', doneB: 'بازگشت',
+      later: 'بلد نیستم', laterIcon: 'clock', doneA: 'آزمون همین درس', doneB: 'بازگشت',
       cardId: 'l-fcard', wordId: 'l-word', phonId: 'l-phon', meanId: 'l-mean',
       exId: 'l-ex', dotsId: 'l-dots', okId: 'l-know', laterId: 'l-later',
       doneId: 'l-done', doneAId: 'l-toquiz', doneBId: 'l-home',
@@ -1624,7 +1624,7 @@
   /* ── updates: the market's job ──
      Store builds never download or install anything themselves; the
      button opens this app's page in Myket or Bazaar. */
-  var FALLBACK_VERSION = '0.10.42';
+  var FALLBACK_VERSION = '0.10.43';
   function currentVersion() {
     try {
       if (window.KiaraNative && KiaraNative.appVersion) return KiaraNative.appVersion();
