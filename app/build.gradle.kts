@@ -327,14 +327,6 @@ abstract class PrepareKiaraIcon : DefaultTask() {
             val f = resDir.get().asFile.resolve(rel); f.parentFile.mkdirs()
             javax.imageio.ImageIO.write(img, "png", f)
         }
-        // adaptive background: vertical gradient sampled from master left edge
-        val bg = java.awt.image.BufferedImage(432, 432, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-        val bgG = bg.createGraphics()
-        for (y in 0 until 432) {
-            val srcY = (y.toDouble() / 432 * master.height).toInt().coerceIn(0, master.height - 1)
-            bgG.color = java.awt.Color(master.getRGB(4, srcY)); bgG.fillRect(0, y, 432, 1)
-        }
-        bgG.dispose(); write(bg, "drawable-nodpi/ic_launcher_background.png")
         // adaptive foreground: master inset to 300/432 so the head stays in
         // the launcher safe zone, edges feathered into the background
         val fg = java.awt.image.BufferedImage(432, 432, java.awt.image.BufferedImage.TYPE_INT_ARGB)
